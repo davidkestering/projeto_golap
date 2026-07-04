@@ -50,7 +50,8 @@ JOIN "time_by_day" AS "Time" ON "f"."time_id" = "Time"."time_id"
 JOIN "customer" AS "Customers" ON "f"."customer_id" = "Customers"."customer_id"
 WHERE CAST("Customers"."country" AS VARCHAR) IN (?)
 GROUP BY "Time"."the_year"
-ORDER BY 1`
+ORDER BY 1
+LIMIT 10000`
 	if st.SQL != want {
 		t.Errorf("SQL DuckDB inesperada:\n--- got ---\n%s\n--- want ---\n%s", st.SQL, want)
 	}
@@ -96,7 +97,8 @@ func TestSQLServerBuild(t *testing.T) {
 		"JOIN [customer] AS [Customers] ON [f].[customer_id] = [Customers].[customer_id]\n" +
 		"WHERE CAST([Customers].[country] AS NVARCHAR(4000)) IN (@p1)\n" +
 		"GROUP BY [Time].[the_year]\n" +
-		"ORDER BY 1"
+		"ORDER BY 1\n" +
+		"OFFSET 0 ROWS FETCH NEXT 10000 ROWS ONLY"
 	if st.SQL != want {
 		t.Errorf("SQL SQL Server inesperada:\n--- got ---\n%s\n--- want ---\n%s", st.SQL, want)
 	}
@@ -121,7 +123,8 @@ JOIN "time_by_day" "Time" ON "f"."time_id" = "Time"."time_id"
 JOIN "customer" "Customers" ON "f"."customer_id" = "Customers"."customer_id"
 WHERE CAST("Customers"."country" AS VARCHAR2(4000)) IN (:1)
 GROUP BY "Time"."the_year"
-ORDER BY 1`
+ORDER BY 1
+FETCH FIRST 10000 ROWS ONLY`
 	if st.SQL != want {
 		t.Errorf("SQL Oracle inesperada:\n--- got ---\n%s\n--- want ---\n%s", st.SQL, want)
 	}

@@ -13,7 +13,7 @@ import (
 
 func newAuthServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	s, err := NewServer(config.Config{HTTPAddr: ":0", ConnectionName: "foodmart", AuthEnabled: true, AuthSecret: "test-secret"})
+	s, err := NewServer(config.Config{HTTPAddr: ":0", ConnectionName: "foodmart", AuthEnabled: true, AuthSecret: "test-secret", DevMode: true})
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}

@@ -80,12 +80,12 @@ func NewServer(cfg config.Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	secret := []byte(cfg.AuthSecret)
-	if len(secret) == 0 {
-		secret = []byte("cubodw-dev-secret-change-me")
-		if cfg.AuthEnabled {
-			log.Warn("CUBODW_AUTH_SECRET não definido — usando secret de desenvolvimento")
-		}
+	secret, err := resolveSecret(cfg, log)
+	if err != nil {
+		return nil, err
+	}
+	if err := seedAdmin(cfg, store, log); err != nil {
+		return nil, err
 	}
 	authA := &authAPI{store: store, secret: secret, enabled: cfg.AuthEnabled}
 
@@ -214,6 +214,53 @@ func loadSchema(path string) (*metadata.Schema, error) {
 	default:
 		return nil, fmt.Errorf("schema %q: extensão não suportada (use .xml, .yml ou .yaml)", path)
 	}
+}
+
+// devSecret é o segredo de assinatura usado apenas em DevMode. Por ser público
+// (está no código-fonte), é recusado em produção.
+const devSecret = "cubodw-dev-secret-change-me"
+
+// resolveSecret devolve o segredo HMAC das sessões, exigindo-o em produção.
+// Com auth ligada e fora de DevMode, um segredo vazio (ou igual ao segredo de
+// dev público) aborta o boot em vez de degradar silenciosamente a segurança.
+func resolveSecret(cfg config.Config, log *slog.Logger) ([]byte, error) {
+	if !cfg.AuthEnabled {
+		return []byte(devSecret), nil // irrelevante: middleware desligado
+	}
+	secret := strings.TrimSpace(cfg.AuthSecret)
+	if secret == "" || secret == devSecret {
+		if !cfg.DevMode {
+			return nil, fmt.Errorf("CUBODW_AUTH_SECRET ausente ou inseguro: defina um segredo forte para assinar as sessões (ou CUBODW_DEV_MODE=true em desenvolvimento)")
+		}
+		log.Warn("modo dev: usando CUBODW_AUTH_SECRET de desenvolvimento — INSEGURO para produção")
+		return []byte(devSecret), nil
+	}
+	return []byte(secret), nil
+}
+
+// seedAdmin semeia o admin inicial quando o store está vazio. Em produção exige
+// CUBODW_ADMIN_PASSWORD (falha se ausente); em DevMode cai para admin/admin.
+func seedAdmin(cfg config.Config, store *auth.Store, log *slog.Logger) error {
+	if !cfg.AuthEnabled || !store.IsEmpty() {
+		return nil
+	}
+	user := cfg.AdminUser
+	if user == "" {
+		user = "admin"
+	}
+	pass := cfg.AdminPassword
+	if pass == "" {
+		if !cfg.DevMode {
+			return fmt.Errorf("auth ligada e sem usuários: defina CUBODW_ADMIN_PASSWORD para criar o admin inicial (ou CUBODW_DEV_MODE=true em desenvolvimento)")
+		}
+		pass = "admin"
+		log.Warn("modo dev: criando admin com senha padrão — troque em produção via CUBODW_ADMIN_PASSWORD", "user", user)
+	}
+	if err := store.Register(user, pass, auth.RoleAdmin); err != nil {
+		return fmt.Errorf("criando admin inicial: %w", err)
+	}
+	log.Info("admin inicial criado", "user", user)
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -31,6 +31,14 @@ services:
       # com permissão de escrita pelo `make up`).
       CUBODW_SCHEMAS_DIR: "/data/schemas"
       CUBODW_USERS_FILE: "/data/users/users.json"
+      # ─── Credenciais do DEMO — TROQUE ANTES DE IR A PRODUÇÃO ───────────────
+      # O engine exige um segredo de sessão e uma senha de admin (senão o boot
+      # falha). Estes valores existem só para o demo local. Em produção, gere um
+      # segredo forte (ex.: `openssl rand -hex 32`) e defina uma senha própria,
+      # de preferência via secrets/variáveis de ambiente, não no arquivo.
+      CUBODW_AUTH_SECRET: "demo-somente-troque-em-producao-0123456789abcdef"
+      CUBODW_ADMIN_USER: "admin"
+      CUBODW_ADMIN_PASSWORD: "admin"
     volumes:
       - ./data/schemas:/data/schemas
       - ./data/users:/data/users

@@ -169,13 +169,24 @@ cubes:
 | `CUBODW_SCHEMAS_DIR` | `/data/schemas` *(compose)* | Dir para **persistir** cubos adicionados em runtime. Vazio → só memória |
 | `CUBODW_CACHE_SIZE` | `256` | Nº de resultados em cache (FIFO). `0` desabilita |
 | `CUBODW_AUTH_ENABLED` | `true` | Liga a autenticação + middleware de proteção |
-| `CUBODW_AUTH_SECRET` | (dev) | Segredo HMAC que assina os cookies. **Defina em produção** |
+| `CUBODW_AUTH_SECRET` | — | Segredo HMAC que assina os cookies. **Obrigatório**: com auth ligada e fora de `CUBODW_DEV_MODE`, o boot **falha** se vazio ou igual ao segredo público de dev |
+| `CUBODW_ADMIN_USER` | `admin` | Usuário do admin inicial (criado só quando não há usuários) |
+| `CUBODW_ADMIN_PASSWORD` | — | Senha do admin inicial. **Obrigatória** para semear o admin em produção (sem ela e sem `CUBODW_DEV_MODE`, o boot falha se não houver usuários) |
+| `CUBODW_DEV_MODE` | `false` | Afrouxa exigências de produção: aceita segredo de dev e semeia `admin`/`admin`. **Nunca use em produção** |
 | `CUBODW_USERS_FILE` | `/data/users/users.json` *(compose)* | Persiste usuários em JSON. Vazio → só memória |
 | `CUBODW_CONNECTION` | `foodmart` | Nome lógico da conexão na descoberta |
 
 No `make up`, o `CUBODW_PG_DSN`, `CUBODW_SCHEMAS_DIR` e `CUBODW_USERS_FILE` já vêm
 configurados no `deploy/docker-compose.yml` (Postgres da stack + volumes locais em
 `deploy/data/`) — não precisa fazer nada para o demo persistir cubos e usuários.
+
+> **Segurança (produção):** o engine **exige** `CUBODW_AUTH_SECRET` e
+> `CUBODW_ADMIN_PASSWORD` quando a autenticação está ligada — o boot **falha** sem
+> eles (evita o antigo `admin`/`admin` e o segredo público de dev). O
+> `docker-compose.yml` define valores só de **demo** (marcados como "troque em
+> produção"). Para produção, gere um segredo forte (`openssl rand -hex 32`) e uma
+> senha própria, de preferência via secrets. Em desenvolvimento, `CUBODW_DEV_MODE=true`
+> restaura os defaults de conveniência (`admin`/`admin` + segredo de dev).
 
 ---
 

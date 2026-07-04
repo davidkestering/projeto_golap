@@ -26,6 +26,9 @@ type Dialect interface {
 	SelectTop(n int) string
 	// LimitSuffix devolve a cláusula de limite no fim (ex.: "LIMIT n"), ou "".
 	LimitSuffix(n int) string
+	// LimitOffsetSuffix devolve a cláusula de limite+offset no fim, para paginação
+	// de consultas agrupadas (que têm ORDER BY). Ex.: "LIMIT n OFFSET m".
+	LimitOffsetSuffix(limit, offset int) string
 	// AliasSep é o separador antes do alias de tabela (" AS " na maioria; " " no
 	// Oracle, que não aceita AS para alias de tabela).
 	AliasSep() string
@@ -35,6 +38,15 @@ type Dialect interface {
 // delimitador de fechamento.
 func quoteWith(name, open, close string) string {
 	return open + strings.ReplaceAll(name, close, close+close) + close
+}
+
+// limitOffsetLIMIT monta "LIMIT n [OFFSET m]" — sintaxe de Postgres/MySQL/DuckDB.
+func limitOffsetLIMIT(limit, offset int) string {
+	s := "LIMIT " + strconv.Itoa(limit)
+	if offset > 0 {
+		s += " OFFSET " + strconv.Itoa(offset)
+	}
+	return s
 }
 
 func membersAsArgs(members []string) []any {
@@ -71,6 +83,9 @@ func (Postgres) CastFloat(expr string) string  { return expr + "::float8" }
 func (Postgres) SelectTop(int) string          { return "" }
 func (Postgres) LimitSuffix(n int) string      { return "LIMIT " + strconv.Itoa(n) }
 func (Postgres) AliasSep() string              { return " AS " }
+func (Postgres) LimitOffsetSuffix(limit, offset int) string {
+	return limitOffsetLIMIT(limit, offset)
+}
 
 // InClause no Postgres usa um único parâmetro de array: col::text = ANY($n).
 func (p Postgres) InClause(colExpr string, members []string, startArg int) (string, []any) {
@@ -90,6 +105,9 @@ func (MySQL) CastFloat(expr string) string  { return "CAST(" + expr + " AS DOUBL
 func (MySQL) SelectTop(int) string          { return "" }
 func (MySQL) LimitSuffix(n int) string      { return "LIMIT " + strconv.Itoa(n) }
 func (MySQL) AliasSep() string              { return " AS " }
+func (MySQL) LimitOffsetSuffix(limit, offset int) string {
+	return limitOffsetLIMIT(limit, offset)
+}
 func (m MySQL) InClause(colExpr string, members []string, startArg int) (string, []any) {
 	return inWithPlaceholders(m, colExpr, members, startArg)
 }
@@ -108,6 +126,9 @@ func (DuckDB) CastFloat(expr string) string  { return "CAST(" + expr + " AS DOUB
 func (DuckDB) SelectTop(int) string          { return "" }
 func (DuckDB) LimitSuffix(n int) string      { return "LIMIT " + strconv.Itoa(n) }
 func (DuckDB) AliasSep() string              { return " AS " }
+func (DuckDB) LimitOffsetSuffix(limit, offset int) string {
+	return limitOffsetLIMIT(limit, offset)
+}
 func (d DuckDB) InClause(colExpr string, members []string, startArg int) (string, []any) {
 	return inWithPlaceholders(d, colExpr, members, startArg)
 }
@@ -126,6 +147,12 @@ func (SQLServer) CastFloat(expr string) string  { return "CAST(" + expr + " AS F
 func (SQLServer) SelectTop(n int) string        { return "TOP " + strconv.Itoa(n) + " " }
 func (SQLServer) LimitSuffix(int) string        { return "" }
 func (SQLServer) AliasSep() string              { return " AS " }
+
+// LimitOffsetSuffix no SQL Server usa OFFSET/FETCH (requer ORDER BY, presente nas
+// consultas agrupadas). Não usa TOP porque TOP não combina com OFFSET.
+func (SQLServer) LimitOffsetSuffix(limit, offset int) string {
+	return "OFFSET " + strconv.Itoa(offset) + " ROWS FETCH NEXT " + strconv.Itoa(limit) + " ROWS ONLY"
+}
 func (s SQLServer) InClause(colExpr string, members []string, startArg int) (string, []any) {
 	return inWithPlaceholders(s, colExpr, members, startArg)
 }
@@ -144,6 +171,14 @@ func (Oracle) CastFloat(expr string) string  { return "CAST(" + expr + " AS BINA
 func (Oracle) SelectTop(int) string          { return "" }
 func (Oracle) LimitSuffix(n int) string      { return "FETCH FIRST " + strconv.Itoa(n) + " ROWS ONLY" }
 func (Oracle) AliasSep() string              { return " " } // Oracle não aceita AS para alias de tabela
+
+// LimitOffsetSuffix no Oracle (12c+) usa OFFSET m ROWS FETCH NEXT n ROWS ONLY.
+func (Oracle) LimitOffsetSuffix(limit, offset int) string {
+	if offset > 0 {
+		return "OFFSET " + strconv.Itoa(offset) + " ROWS FETCH NEXT " + strconv.Itoa(limit) + " ROWS ONLY"
+	}
+	return "FETCH FIRST " + strconv.Itoa(limit) + " ROWS ONLY"
+}
 func (o Oracle) InClause(colExpr string, members []string, startArg int) (string, []any) {
 	return inWithPlaceholders(o, colExpr, members, startArg)
 }

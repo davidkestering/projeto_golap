@@ -15,6 +15,12 @@ type Query struct {
 	// Totals acrescenta uma linha de total geral (todas as medidas sobre o
 	// conjunto filtrado, sem agrupar por níveis).
 	Totals bool `json:"totals,omitempty"`
+	// Limit/Offset paginam o resultado no servidor. Limit <= 0 aplica o teto
+	// padrão (sql.MaxRows); um Limit explícito é respeitado até esse teto.
+	// Offset pula linhas (paginação por página). Só têm efeito em consultas
+	// agrupadas (com níveis em linhas/colunas).
+	Limit  int `json:"limit,omitempty"`
+	Offset int `json:"offset,omitempty"`
 }
 
 // LevelRef referencia um nível de uma hierarquia/dimensão.

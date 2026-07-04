@@ -40,7 +40,8 @@ type Store struct {
 }
 
 // NewStore cria o store. Se file != "", carrega/salva os usuários nesse JSON.
-// Semeia um admin (admin/admin) quando vazio.
+// NÃO semeia nenhum usuário — o admin inicial é responsabilidade de quem chama
+// (ver Server.NewServer), para não fixar a credencial insegura admin/admin.
 func NewStore(file string) (*Store, error) {
 	s := &Store{users: map[string]User{}, file: file}
 	if file != "" {
@@ -54,12 +55,15 @@ func NewStore(file string) (*Store, error) {
 			}
 		}
 	}
-	if len(s.users) == 0 {
-		if err := s.Register("admin", "admin", RoleAdmin); err != nil {
-			return nil, err
-		}
-	}
 	return s, nil
+}
+
+// IsEmpty indica que não há nenhum usuário cadastrado (store recém-criado sem
+// arquivo de persistência ou com arquivo vazio).
+func (s *Store) IsEmpty() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.users) == 0
 }
 
 // Register cadastra um usuário; erro se já existir ou dados inválidos.

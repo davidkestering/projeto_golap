@@ -38,7 +38,8 @@ func TestBuildSimpleAggregation(t *testing.T) {
 FROM "sales_fact_1997" AS "f"
 JOIN "time_by_day" AS "Time" ON "f"."time_id" = "Time"."time_id"
 GROUP BY "Time"."the_year"
-ORDER BY 1`
+ORDER BY 1
+LIMIT 10000`
 	if st.SQL != want {
 		t.Errorf("SQL inesperada:\n--- got ---\n%s\n--- want ---\n%s", st.SQL, want)
 	}
@@ -67,6 +68,42 @@ WHERE ("Customers"."country")::text = ANY($1)`
 	}
 	if len(st.Args) != 1 || !reflect.DeepEqual(st.Args[0], []string{"USA"}) {
 		t.Errorf("args inesperados: %#v", st.Args)
+	}
+}
+
+func TestBuildPaginationLimitOffset(t *testing.T) {
+	c := salesCube(t)
+	q := query.Query{
+		Cube:     "Sales",
+		Rows:     []query.LevelRef{{Dimension: "Time", Level: "Year"}},
+		Measures: []string{"Unit Sales"},
+		Limit:    50,
+		Offset:   100,
+	}
+	st, err := enginesql.Build(enginesql.Postgres{}, c, q)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if !contains(st.SQL, "LIMIT 50 OFFSET 100") {
+		t.Errorf("esperava LIMIT/OFFSET explícitos: %s", st.SQL)
+	}
+}
+
+func TestBuildLimitCappedAtMaxRows(t *testing.T) {
+	c := salesCube(t)
+	// Limit acima do teto deve ser rebaixado para MaxRows.
+	q := query.Query{
+		Cube:     "Sales",
+		Rows:     []query.LevelRef{{Dimension: "Time", Level: "Year"}},
+		Measures: []string{"Unit Sales"},
+		Limit:    99999999,
+	}
+	st, err := enginesql.Build(enginesql.Postgres{}, c, q)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if !contains(st.SQL, "LIMIT 10000") {
+		t.Errorf("esperava teto LIMIT 10000, veio: %s", st.SQL)
 	}
 }
 

@@ -24,12 +24,21 @@ type Config struct {
 	CacheSize int
 	// AuthEnabled liga a autenticação (default true).
 	AuthEnabled bool
-	// AuthSecret assina os cookies de sessão (HMAC). Vazio usa um default de dev.
+	// AuthSecret assina os cookies de sessão (HMAC). Obrigatório em produção
+	// (boot falha se vazio com auth ligada, salvo em DevMode).
 	AuthSecret string
 	// UsersFile persiste os usuários em JSON; vazio = só em memória.
 	UsersFile string
 	// SchemasDir persiste schemas adicionados em runtime; vazio = só em memória.
 	SchemasDir string
+	// DevMode afrouxa exigências de produção (permite AuthSecret de dev e semeia
+	// admin/admin). NUNCA use em produção.
+	DevMode bool
+	// AdminUser é o nome do admin inicial semeado quando não há usuários.
+	AdminUser string
+	// AdminPassword é a senha do admin inicial. Obrigatória para semear o admin
+	// em produção (sem ela e sem DevMode, o boot falha se não houver usuários).
+	AdminPassword string
 }
 
 // FromEnv monta a Config a partir do ambiente, aplicando defaults sensatos.
@@ -47,6 +56,9 @@ func FromEnv() Config {
 		AuthSecret:     os.Getenv("CUBODW_AUTH_SECRET"),
 		UsersFile:      os.Getenv("CUBODW_USERS_FILE"),
 		SchemasDir:     os.Getenv("CUBODW_SCHEMAS_DIR"),
+		DevMode:        getenvBool("CUBODW_DEV_MODE", false),
+		AdminUser:      getenv("CUBODW_ADMIN_USER", "admin"),
+		AdminPassword:  os.Getenv("CUBODW_ADMIN_PASSWORD"),
 	}
 }
 

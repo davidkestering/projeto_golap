@@ -12,6 +12,11 @@ import (
 // factAlias é o alias da tabela fato na SQL gerada.
 const factAlias = "f"
 
+// MaxRows é o teto de linhas de uma consulta agrupada. Evita materializar
+// conjuntos gigantes em memória (proteção contra OOM/DoS). Um Limit explícito na
+// query é respeitado até este teto.
+const MaxRows = 10000
+
 // Statement é a SQL gerada com seus argumentos e o plano de colunas (ordem dos
 // níveis de eixo seguidos das medidas).
 type Statement struct {
@@ -109,6 +114,19 @@ func Build(d Dialect, cube *metadata.Cube, q query.Query) (*Statement, error) {
 		b.WriteString(strings.Join(groupExprs, ", "))
 		b.WriteString("\nORDER BY ")
 		b.WriteString(orderByPositions(len(groupExprs)))
+		// Teto de linhas (com paginação opcional) para não materializar conjuntos
+		// gigantes. Aplicado só a consultas agrupadas: sem GROUP BY o resultado é
+		// uma única linha de totais.
+		limit := MaxRows
+		if q.Limit > 0 && q.Limit < limit {
+			limit = q.Limit
+		}
+		offset := q.Offset
+		if offset < 0 {
+			offset = 0
+		}
+		b.WriteString("\n")
+		b.WriteString(d.LimitOffsetSuffix(limit, offset))
 	}
 
 	st.SQL = b.String()
