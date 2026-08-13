@@ -14,10 +14,7 @@ header{display:flex;align-items:center;gap:16px;padding:10px 18px;
   background:var(--panel);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.05rem}
 .brand-mark{flex:0 0 auto;width:34px;height:34px;padding:6px;box-sizing:border-box;background:#3374db;border-radius:6px}
-.brand-portal{font-weight:700;white-space:nowrap}
-.brand-sep{color:var(--muted);font-weight:400}
-.brand-panel{color:var(--muted);font-weight:400;font-size:.8rem;white-space:nowrap}
-@media(max-width:1100px){.brand-portal,.brand-sep{display:none}}
+.brand span{white-space:nowrap}
 header label{color:var(--muted);font-size:.85rem}
 select{background:var(--soft);color:var(--text);border:1px solid var(--border);
   border-radius:6px;padding:5px 8px;font-size:.9rem;min-width:160px}
