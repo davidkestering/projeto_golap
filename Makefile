@@ -25,8 +25,8 @@ build:       ## compila tudo (sem gerar binário)
 	$(DOCKER_GO) go build ./...
 
 datadirs:    ## cria os dirs locais de persistência (graváveis pelo container nonroot)
-	mkdir -p deploy/data/schemas deploy/data/users
-	chmod 777 deploy/data/schemas deploy/data/users
+	mkdir -p deploy/data/schemas
+	chmod 777 deploy/data/schemas
 
 up: datadirs ## sobe a stack (engine + postgres:16)
 	$(COMPOSE) up --build -d

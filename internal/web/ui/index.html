@@ -3,12 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CuboDW — Analisador de cubos</title>
+<title>Portal de Gestão Pública · CuboDW — Analisador de cubos</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header>
-  <div class="brand">CuboDW <span>· analisador de cubos</span></div>
+  <div class="brand">
+    <span class="brand-portal">Portal de Gestão Pública</span>
+    <span class="brand-sep" aria-hidden="true">·</span>
+    <span class="brand-panel">CuboDW — Analisador de cubos</span>
+  </div>
   <div class="modes">
     <button class="seg active" data-mode="builder">Construtor</button>
     <button class="seg" data-mode="mdx">MDX</button>
@@ -17,26 +21,12 @@
     <select id="cube"></select>
   </label>
   <button id="run" class="primary">▶ Executar</button>
+  <label class="chk" title="Totais por linha, por coluna e geral"><input type="checkbox" id="totais" checked> Totais</label>
   <button id="save" class="ghost">💾 Salvar</button>
   <select id="open"><option value="">Abrir…</option></select>
-  <button id="manage" class="ghost" hidden>⬢ Cubos</button>
+  <button id="manage" class="ghost">⬢ Cubos</button>
   <span id="status" class="status"></span>
-  <span id="whoami" class="whoami"></span>
-  <button id="logout" class="ghost" hidden>sair</button>
 </header>
-
-<div id="auth" class="auth-overlay" hidden>
-  <form id="auth-form" class="auth-box">
-    <div class="auth-brand">CuboDW</div>
-    <h2 id="auth-mode-label">Entrar</h2>
-    <input id="auth-user" placeholder="usuário" autocomplete="username" required>
-    <input id="auth-pass" type="password" placeholder="senha" autocomplete="current-password" required>
-    <button type="submit" class="primary" id="auth-submit">Entrar</button>
-    <p class="auth-toggle"><span id="auth-switch-text">Não tem conta?</span> <a href="#" id="auth-switch">Registrar</a></p>
-    <p id="auth-error" class="auth-err"></p>
-    <p class="auth-hint">demo: <code>admin / admin</code></p>
-  </form>
-</div>
 
 <main>
   <aside class="fields">
@@ -67,6 +57,10 @@
       </div>
       <div class="zone" id="zone-filters" data-accept="level">
         <h4>Filtros <small>(nível = membros)</small></h4>
+        <ul class="dropchips"></ul>
+      </div>
+      <div class="zone" id="zone-order" data-accept="measure level">
+        <h4>Ordenação <small>(clique no chip: ▲/▼)</small></h4>
         <ul class="dropchips"></ul>
       </div>
     </div>
@@ -115,8 +109,24 @@
         <div id="schemas-list" class="schemas-list"></div>
       </div>
       <div class="schemas-editor">
-        <h4>Adicionar cubo <small class="muted">(YAML de autoria ou Mondrian XML)</small></h4>
-        <p class="muted" style="font-size:.76rem;margin:0 0 4px">Nomes viram <b>MAIÚSCULAS</b>; acentos são transliterados (á→a, ç→c) e espaços/símbolos removidos; nomes repetidos ganham sufixo <b>V1</b>, <b>V2</b>, …</p>
+        <h4>Construtor visual <small class="muted">(escolha tabela/view e os papéis dos campos — o YAML é gerado abaixo)</small></h4>
+        <div id="builder" class="builder">
+          <div class="builder-row">
+            <label class="builder-field grow">Tabela ou view
+              <select id="b-table"><option value="">— carregando… —</option></select>
+            </label>
+            <label class="builder-field grow">Nome do cubo
+              <input id="b-name" type="text" placeholder="ex.: Execução Orçamentária">
+            </label>
+          </div>
+          <div id="b-cols" class="builder-cols"></div>
+          <div class="mdx-actions">
+            <button id="b-gerar" class="primary">⚙ Gerar YAML</button>
+            <span id="b-status" class="muted"></span>
+          </div>
+        </div>
+        <h4>YAML do cubo <small class="muted">(gerado pelo construtor; também aceita autoria manual ou Mondrian XML)</small></h4>
+        <p class="muted" style="font-size:.76rem;margin:0 0 4px">Nomes viram <b>MAIÚSCULAS</b>; acentos são transliterados (á→a, ç→c) e espaços/símbolos removidos; nomes repetidos ganham sufixo <b>V1</b>, <b>V2</b>, … (o nome de exibição é preservado).</p>
         <textarea id="schema-text" spellcheck="false" placeholder="schema: MeuSchema&#10;cubes:&#10;  - name: MeuCubo&#10;    fact: minha_tabela_fato&#10;    measures: [...]&#10;    dimensions: [...]"></textarea>
         <div class="mdx-actions">
           <button id="schema-add" class="primary">＋ Adicionar</button>

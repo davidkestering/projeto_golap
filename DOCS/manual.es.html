@@ -36,10 +36,8 @@
         <li><a href="#s-discover">6.1 discover</a></li>
         <li><a href="#s-queryexec">6.2 queryexec</a></li>
         <li><a href="#s-mdxeval">6.3 mdxeval</a></li>
-        <li><a href="#s-auth">6.4 auth</a></li>
       </ol>
     </li>
-    <li><a href="#auth">7. Autenticación y roles</a></li>
     <li><a href="#api">8. API REST</a></li>
     <li><a href="#mdx">9. Cobertura MDX</a></li>
     <li><a href="#ui">10. Aplicación visual (UI)</a></li>
@@ -54,7 +52,7 @@
 <h1>CuboDW — Manual técnico</h1>
 <p class="lead">Motor OLAP (estilo <strong>Mondrian</strong>) escrito en <strong>Go</strong>: interpreta <strong>MDX</strong>, mapea el modelo multidimensional a un <em>star schema</em> relacional, genera <strong>SQL</strong> (5 dialectos), devuelve resultados tipados e incluye una <strong>aplicación visual</strong> de arrastrar y soltar con <strong>autenticación</strong>. Despliegue en microservicios <strong>Docker</strong>.</p>
 
-<div class="note"><strong>Cómo leer este manual.</strong> La sección <a href="#arquitectura">2</a> da el mapa de capas. Las secciones <a href="#modulos">5</a> y <a href="#servicios">6</a> documentan cada módulo (paquete Go). La <a href="#auth">7</a> cubre la autenticación, la <a href="#api">8</a> la API REST, la <a href="#mdx">9</a> la cobertura MDX, la <a href="#ui">10</a> la interfaz visual y la <a href="#dialectos">11</a> los dialectos SQL. Los números de los ejemplos son reales, calculados sobre el cubo de demostración <em>FoodMart</em> (año 1997).</p></div>
+<div class="note"><strong>Cómo leer este manual.</strong> La sección <a href="#arquitectura">2</a> da el mapa de capas. Las secciones <a href="#modulos">5</a> y <a href="#servicios">6</a> documentan cada módulo (paquete Go). La <a href="#api">8</a> cubre la API REST, la <a href="#mdx">9</a> la cobertura MDX, la <a href="#ui">10</a> la interfaz visual y la <a href="#dialectos">11</a> los dialectos SQL. Los números de los ejemplos son reales, calculados sobre el cubo de demostración <em>FoodMart</em> (año 1997).</p></div>
 
 <!-- ========================================================= -->
 <h2 id="vision">1. Visión general</h2>
@@ -68,7 +66,7 @@
   <tr><td>Lenguaje de consulta</td><td>MDX (subconjunto amplio) + modelo de query JSON + AI Query API</td></tr>
   <tr><td>Esquema</td><td>Mondrian XML v3 y/o YAML de autoría</td></tr>
   <tr><td>Interfaz</td><td>SPA de arrastrar y soltar embebida (<code>/ui/</code>): tabla cruzada, gráficos, drill-through, MDX</td></tr>
-  <tr><td>Autenticación</td><td>Cookie de sesión (HMAC) + roles admin/user (bcrypt); registro abierto</td></tr>
+  <tr><td>Autenticación</td><td>Ninguna: UI y API abiertas (protégelas por red/proxy si hace falta)</td></tr>
   <tr><td>Licencia</td><td>Apache-2.0</td></tr>
   <tr><td>Módulo Go</td><td><code>cubodw</code></td></tr>
 </table>
@@ -97,7 +95,7 @@
   <tr><td>engine</td><td><code>metadata</code>, <code>schema/mondrian</code>, <code>schema/yaml</code>, <code>query</code>, <code>sql</code> (+ <code>dialect</code>), <code>mdx</code></td><td>Modelo multidimensional, parsing MDX, generación de SQL multi-dialecto</td></tr>
   <tr><td>service</td><td><code>discover</code>, <code>queryexec</code>, <code>mdxeval</code></td><td>Descubrimiento de metadatos, ejecución + caché, evaluación MDX → CellSet</td></tr>
   <tr><td>web</td><td><code>web</code> (+ <code>web/ui</code> embebida)</td><td>Servidor HTTP, autenticación (middleware), endpoints <code>/saiku/api/*</code>, SPA <code>/ui/</code></td></tr>
-  <tr><td>apoyo</td><td><code>config</code>, <code>version</code>, <code>demo</code>, <code>auth</code></td><td>Configuración vía env, versión, FoodMart embebido, store de usuarios + tokens</td></tr>
+  <tr><td>apoyo</td><td><code>config</code>, <code>version</code>, <code>demo</code></td><td>Configuración vía env, versión, FoodMart embebido</td></tr>
 </table>
 
 <!-- ========================================================= -->
@@ -108,7 +106,7 @@
 make up            # docker compose: engine + postgres:16 (FoodMart cargado automáticamente)
 curl localhost:8088/health        # {"status":"ok"}
 curl localhost:8088/ready         # {"status":"ready"}  (conectado a Postgres)
-# 👉 UI de arrastrar y soltar:  http://localhost:8088/ui/   (login demo: admin / admin)
+# 👉 UI de arrastrar y soltar:  http://localhost:8088/ui/   (acceso directo, sin login)
 make down          # derriba el stack</code></pre>
 <h4>CLI (<code>cmd/cubodw</code>)</h4>
 <table>
@@ -125,12 +123,10 @@ make down          # derriba el stack</code></pre>
   <tr><td><code>CUBODW_SCHEMA</code></td><td>—</td><td>Ruta del esquema (<code>.xml</code>=Mondrian, <code>.yml/.yaml</code>=YAML). Vacío: FoodMart embebido</td></tr>
   <tr><td><code>CUBODW_CONNECTION</code></td><td><code>foodmart</code></td><td>Nombre lógico de la conexión expuesto en el descubrimiento</td></tr>
   <tr><td><code>CUBODW_CACHE_SIZE</code></td><td><code>256</code></td><td>Máx. de resultados en caché (FIFO por SQL+args). <code>0</code> deshabilita</td></tr>
-  <tr><td><code>CUBODW_AUTH_ENABLED</code></td><td><code>true</code></td><td>Activa la autenticación y el middleware de protección</td></tr>
-  <tr><td><code>CUBODW_AUTH_SECRET</code></td><td>— <span class="muted">(dev)</span></td><td>Secreto HMAC que firma las cookies de sesión. <strong>Defínelo en producción</strong></td></tr>
   <tr><td><code>CUBODW_USERS_FILE</code></td><td><code>/data/users/users.json</code> <span class="muted">(compose)</span></td><td>JSON que persiste usuarios. Vacío: store solo en memoria</td></tr>
   <tr><td><code>CUBODW_SCHEMAS_DIR</code></td><td><code>/data/schemas</code> <span class="muted">(compose)</span></td><td>Dir que persiste cubos añadidos en runtime. Vacío: solo en memoria</td></tr>
 </table>
-<div class="note">El host expone el engine en <code>localhost:8088</code> (mapeado al puerto 8080 del contenedor). PostgreSQL está en <code>localhost:5432</code> (usuario/contraseña <code>cubodw</code>, base <code>foodmart</code>). Con la autenticación activa (por defecto), inicia sesión con el admin sembrado <code>admin / admin</code> antes de llamar a la API.</div>
+<div class="note">El host expone el engine en <code>localhost:8088</code> (mapeado al puerto 8080 del contenedor). PostgreSQL está en <code>localhost:5432</code> (usuario/contraseña <code>cubodw</code>, base <code>foodmart</code>). La API es abierta: no hay login ni cookie.</div>
 
 <!-- ========================================================= -->
 <h2 id="conceptos">4. Conceptos OLAP (glosario)</h2>
@@ -244,54 +240,13 @@ func (s *Service) CacheClear()</code></pre>
 <p>El <strong>evaluador MDX</strong>. Reduce el AST al modelo de query (niveles + medidas + filtros), ejecuta vía <code>queryexec</code> y <strong>pivota</strong> los records en un <code>CellSet</code>. Resuelve las posiciones de cada eje de forma independiente (en el contexto del slicer), habilitando orden/límite/filtro por medida, miembros calculados, <em>named sets</em>, rangos, inteligencia de tiempo (<code>time.go</code>), múltiples jerarquías y parent-child.</p>
 <pre><code>func Evaluate(ctx, cube *metadata.Cube, q *mdx.Query, exec *queryexec.Service) (*CellSet, error)</code></pre>
 
-<h3 id="s-auth">6.4 <span class="pill">apoyo</span> auth</h3>
-<p class="modpath">internal/auth</p>
-<p>Store de <strong>usuarios</strong> (contraseñas en <strong>bcrypt</strong>, persistencia opcional en JSON) y <strong>tokens de sesión</strong> firmados (HMAC-SHA256, <em>stateless</em>). Roles <code>admin</code>/<code>user</code>; siembra <code>admin/admin</code> cuando está vacío. Uso en la sección <a href="#auth">7</a>.</p>
-<pre><code>func NewStore(file string) (*Store, error)
-func (s *Store) Register(username, password string, role Role) error
-func (s *Store) Authenticate(username, password string) (User, bool)
-func SignToken(secret []byte, u User, ttl time.Duration) string
-func VerifyToken(secret []byte, token string) (User, bool)</code></pre>
-
-<!-- ========================================================= -->
-<h2 id="auth">7. Autenticación y roles</h2>
-<p>La autenticación está <strong>activa por defecto</strong> (<code>CUBODW_AUTH_ENABLED=true</code>). Un <strong>middleware</strong> protege todos los endpoints bajo <code>/saiku/api/*</code>, excepto los públicos. La sesión es una <strong>cookie firmada (HMAC)</strong> — sin estado en el servidor; las contraseñas usan <strong>bcrypt</strong>.</p>
-<table>
-  <tr><th>Recurso</th><th>Detalle</th></tr>
-  <tr><td>Roles</td><td><code>admin</code> (todo) y <code>user</code> (consulta/descubrimiento)</td></tr>
-  <tr><td>Admin sembrado</td><td><code>admin / admin</code> (cámbialo en producción)</td></tr>
-  <tr><td>Registro</td><td><strong>abierto</strong>: cualquiera crea un usuario <code>user</code> y queda autenticado</td></tr>
-  <tr><td>Rutas públicas</td><td><code>/health</code>, <code>/ready</code>, <code>/saiku/api/info</code>, <code>/saiku/api/auth/*</code>, <code>/ui/*</code></td></tr>
-  <tr><td>Solo admin</td><td>Acciones administrativas (p. ej. <code>POST /saiku/api/cache/clear</code>) → <code>403</code> para <code>user</code></td></tr>
-  <tr><td>Cookie</td><td><code>cubodw_session</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code>, TTL 12h</td></tr>
-</table>
-<h4>Flujo (cURL con cookies)</h4>
-<pre><code># sin login, un endpoint protegido → 401
-curl -i localhost:8088/saiku/api/discover                       # HTTP 401
-
-# login (guarda la cookie de sesión)
-curl -c cookies.txt -X POST localhost:8088/saiku/api/auth/login \
-  -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin"}'
-# {"username":"admin","role":"admin"}
-
-# con la cookie, la API responde
-curl -b cookies.txt localhost:8088/saiku/api/discover           # HTTP 200
-
-# registro abierto (crea rol user, ya autenticado)
-curl -X POST localhost:8088/saiku/api/auth/register \
-  -H 'Content-Type: application/json' -d '{"username":"maria","password":"s3creto"}'
-# {"username":"maria","role":"user"}</code></pre>
-<div class="warn"><strong>Producción.</strong> Define <code>CUBODW_AUTH_SECRET</code> (si no, se usa un secreto de desarrollo, con aviso en el log), persiste usuarios con <code>CUBODW_USERS_FILE</code>, cambia la contraseña del <code>admin</code> y sirve detrás de HTTPS (para habilitar el atributo <code>Secure</code> en la cookie).</div>
-
 <!-- ========================================================= -->
 <h2 id="api">8. API REST</h2>
-<p>Todas las rutas están bajo <code>/saiku/api/*</code> (contrato compatible con Saiku). Base local: <code>http://localhost:8088</code>. Con la auth activa, envía la cookie de sesión (sección <a href="#auth">7</a>) — los ejemplos omiten <code>-b cookies.txt</code> por brevedad.</p>
+<p>Todas las rutas están bajo <code>/saiku/api/*</code> (contrato compatible con Saiku). Base local: <code>http://localhost:8088</code>. <strong>No hay autenticación</strong>: todos los endpoints responden sin login, cookie ni token.</p>
 
 <h4><span class="tag get">GET</span> <code>/health</code> · <code>/ready</code> · <code>/saiku/api/info</code></h4>
 <p>Salud (liveness), prontitud (hace ping a Postgres) y metadatos del servicio (incluye <code>cache</code>). Públicos.</p>
 
-<h4><span class="tag post">POST</span> <code>/saiku/api/auth/register</code> · <code>/login</code> · <code>/logout</code> · <span class="tag get">GET</span> <code>/me</code></h4>
-<p>Registro abierto (crea <code>user</code>), login (cookie), logout (limpia la cookie) e identidad actual.</p>
 
 <h4><span class="tag get">GET</span> <code>/saiku/api/discover</code> · <code>…/{cube}/metadata</code></h4>
 <p>Árbol <code>conexión → catálogo → esquema → cubos</code> y, por cubo, dimensiones (con jerarquías y niveles) y medidas.</p>
@@ -315,12 +270,12 @@ curl -X POST localhost:8088/saiku/api/auth/register \
 <h4><span class="tag get">GET</span> <code>/saiku/api/ai/cubes</code> · <code>/ai/schema/{cube}</code> · <span class="tag post">POST</span> <code>/ai/query</code></h4>
 <p><strong>AI Query API</strong>: consulta cubos <em>sin MDX</em>, con esquema auto-descriptivo (miembros de muestra) y validación tipada. Ante un error de nombre, devuelve <code>{status, field, available:[…]}</code> para autocorrección.</p>
 
-<h4><span class="tag get">GET</span> <code>/saiku/api/schemas</code> · <span class="tag post">POST</span> <code>/schemas/validate</code> · <code>/schemas</code> <span class="muted">(admin)</span> · <span class="tag post">DELETE</span> <code>/schemas/{name}</code> <span class="muted">(admin)</span></h4>
+<h4><span class="tag get">GET</span> <code>/saiku/api/schemas</code> · <span class="tag post">POST</span> <code>/schemas/validate</code> · <code>/schemas</code> · <span class="tag post">DELETE</span> <code>/schemas/{name}</code></h4>
 <p><strong>Gestor de cubos</strong>: lista, valida (dry-run), <strong>añade</strong> y elimina esquemas en tiempo de ejecución. Cuerpo: <code>{"content":"…","format":"yaml|xml"}</code> (YAML de autoría o Mondrian XML). Los nombres de cubo/esquema se normalizan (MAYÚSCULAS; acentos transliterados — á→a, ç→c; espacios/símbolos eliminados) y los repetidos reciben sufijo incremental <code>V1</code>/<code>V2</code>/… — nunca hay colisión.</p>
 
-<h4><span class="tag get">GET</span> <code>/saiku/api/cache</code> · <span class="tag post">POST</span> <code>/saiku/api/cache/clear</code> <span class="muted">(admin)</span></h4>
-<p>Métricas del caché (<code>hits</code>, <code>misses</code>, <code>size</code>) y limpieza (rol <code>admin</code>).</p>
-<p class="muted">Códigos: <code>400</code> nombre inválido · <code>401</code> no autenticado · <code>403</code> requiere admin · <code>404</code> cubo inexistente · <code>503</code> sin base.</p>
+<h4><span class="tag get">GET</span> <code>/saiku/api/cache</code> · <span class="tag post">POST</span> <code>/saiku/api/cache/clear</code></h4>
+<p>Métricas del caché (<code>hits</code>, <code>misses</code>, <code>size</code>) y limpieza.</p>
+<p class="muted">Códigos: <code>400</code> nombre inválido · <code>404</code> cubo inexistente · <code>503</code> sin base.</p>
 
 <!-- ========================================================= -->
 <h2 id="mdx">9. Cobertura MDX</h2>
@@ -385,7 +340,7 @@ FROM [Cubo]
 
 <!-- ========================================================= -->
 <h2 id="ui">10. Aplicación visual (UI)</h2>
-<p>Una <strong>SPA</strong> ligera (HTML/CSS/JS sin toolchain Node), embebida en el binario vía <code>go:embed</code> y servida en <code>/ui/</code>. Tras el login (sección <a href="#auth">7</a>) ofrece dos modos: <strong>Constructor</strong> (arrastrar y soltar) y <strong>MDX</strong>.</p>
+<p>Una <strong>SPA</strong> ligera (HTML/CSS/JS sin toolchain Node), embebida en el binario vía <code>go:embed</code> y servida en <code>/ui/</code>. Abre directamente en los cubos (sin login) y ofrece dos modos: <strong>Constructor</strong> (arrastrar y soltar) y <strong>MDX</strong>.</p>
 <table>
   <tr><th>Recurso</th><th>Descripción</th></tr>
   <tr><td>Constructor de arrastrar y soltar</td><td>Arrastra medidas y niveles a las zonas <em>Filas</em>, <em>Columnas</em>, <em>Medidas</em>, <em>Filtros</em> → <code>POST /saiku/api/query</code></td></tr>
@@ -395,8 +350,7 @@ FROM [Cubo]
   <tr><td>Editor MDX</td><td>Escribir, <em>Validar</em> (<code>/mdx/parse</code>), <em>Ejecutar</em> (<code>/mdx/execute</code>) y <em>generar MDX desde el constructor</em></td></tr>
   <tr><td>Guardar/abrir</td><td>Consultas guardadas en <code>localStorage</code></td></tr>
   <tr><td>Formato, CSV, orden, paginación</td><td>Medidas formateadas; exportar CSV; ordenar al hacer clic en el encabezado; paginación (100/página) en la tabla plana</td></tr>
-  <tr><td>Login/registro y <em>salir</em></td><td>Overlay de autenticación; el encabezado muestra <code>usuario · rol</code></td></tr>
-  <tr><td>Gestionar cubos <span class="muted">(admin)</span></td><td>Botón <strong>⬢ Cubos</strong> → modal que lista/elimina esquemas y <strong>añade un cubo</strong> pegando YAML/XML (Validar/Añadir/Ejemplo); el selector de cubos se recarga</td></tr>
+  <tr><td>Gestionar cubos</td><td>Botón <strong>⬢ Cubos</strong> → modal que lista/elimina esquemas y <strong>añade un cubo</strong> pegando YAML/XML (Validar/Añadir/Ejemplo); el selector de cubos se recarga</td></tr>
 </table>
 
 <!-- ========================================================= -->
@@ -483,7 +437,7 @@ cubes:
           - {name: Quarter, column: quarter, levelType: TimeQuarters}</code></pre>
 <p>Carga un esquema fijo en el arranque vía <code>CUBODW_SCHEMA=/ruta/archivo.xml</code>
 (o <code>.yml</code>), <strong>o añade cubos en tiempo de ejecución</strong> desde la UI
-(botón <strong>⬢ Cubos</strong>, admin) / API <code>POST /saiku/api/schemas</code> — ver
+(botón <strong>⬢ Cubos</strong>) / API <code>POST /saiku/api/schemas</code> — ver
 secciones <a href="#api">8</a> y <a href="#ui">10</a>. La <strong>persistencia ya viene activada</strong>
 en <code>docker-compose.yml</code> (volúmenes locales en <code>deploy/data/</code>): los cubos
 añadidos y los usuarios registrados <strong>sobreviven a reinicios</strong>.</p>

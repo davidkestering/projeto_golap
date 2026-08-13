@@ -93,6 +93,17 @@ func Build(d Dialect, cube *metadata.Cube, q query.Query) (*Statement, error) {
 		st.Args = append(st.Args, args...)
 	}
 
+	// Ordenação: resolvida ANTES da montagem porque uma chave fora do SELECT
+	// pode exigir um JOIN novo (registrado no joinSet).
+	var orderBy string
+	if len(groupExprs) > 0 {
+		var err error
+		orderBy, err = buildOrderBy(d, cube, q, st.Columns, len(groupExprs), joins)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Montagem da SQL.
 	var b strings.Builder
 	b.WriteString("SELECT ")
@@ -113,7 +124,7 @@ func Build(d Dialect, cube *metadata.Cube, q query.Query) (*Statement, error) {
 		b.WriteString("\nGROUP BY ")
 		b.WriteString(strings.Join(groupExprs, ", "))
 		b.WriteString("\nORDER BY ")
-		b.WriteString(orderByPositions(len(groupExprs)))
+		b.WriteString(orderBy)
 		// Teto de linhas (com paginação opcional) para não materializar conjuntos
 		// gigantes. Aplicado só a consultas agrupadas: sem GROUP BY o resultado é
 		// uma única linha de totais.
@@ -224,4 +235,93 @@ func orderByPositions(n int) string {
 		parts[i] = strconv.Itoa(i + 1)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// buildOrderBy resolve as chaves de q.Order, com direção; completa com os
+// níveis de eixo restantes para manter a ordem estável. Sem q.Order, mantém o
+// padrão (todos os níveis de eixo, ascendente).
+//
+// A chave NÃO precisa estar no SELECT: um nível fora do agrupamento ordena por
+// min()/max() da sua coluna (válido sob GROUP BY; ex.: exibir o nome do mês e
+// ordenar pelo número do mês), registrando o JOIN da dimensão se necessário;
+// uma medida fora da consulta ordena pela sua expressão agregada.
+func buildOrderBy(d Dialect, cube *metadata.Cube, q query.Query, cols []query.Column, nGroup int, joins *joinSet) (string, error) {
+	if len(q.Order) == 0 {
+		return orderByPositions(nGroup), nil
+	}
+	var parts []string
+	used := map[int]bool{}
+	for _, o := range q.Order {
+		dir := ""
+		if o.Desc {
+			dir = " DESC"
+		}
+		switch {
+		case o.Measure != "":
+			pos := -1
+			for i, c := range cols {
+				if c.Kind == "measure" && c.Name == o.Measure {
+					pos = i
+					break
+				}
+			}
+			if pos >= 0 {
+				if used[pos] {
+					continue
+				}
+				used[pos] = true
+				parts = append(parts, strconv.Itoa(pos+1)+dir)
+				continue
+			}
+			m, ok := cube.FindMeasure(o.Measure)
+			if !ok {
+				return "", fmt.Errorf("ordenação: medida %q não existe no cubo %q", o.Measure, cube.Name)
+			}
+			expr, err := measureExpr(d, m)
+			if err != nil {
+				return "", fmt.Errorf("ordenação: %w", err)
+			}
+			parts = append(parts, expr+dir)
+		case o.Dimension != "" && o.Level != "":
+			dim, hier, lvl, err := resolveLevel(cube, query.LevelRef{Dimension: o.Dimension, Hierarchy: o.Hierarchy, Level: o.Level})
+			if err != nil {
+				return "", fmt.Errorf("ordenação: %w", err)
+			}
+			un := lvl.UniqueName(dim, hier)
+			pos := -1
+			for i, c := range cols {
+				if c.Kind == "level" && c.UniqueName == un {
+					pos = i
+					break
+				}
+			}
+			if pos >= 0 {
+				if used[pos] {
+					continue
+				}
+				used[pos] = true
+				parts = append(parts, strconv.Itoa(pos+1)+dir)
+				continue
+			}
+			// nível fora do agrupamento: min()/max() da coluna (JOIN incluso)
+			expr, err := joins.levelExpr(dim, hier, lvl)
+			if err != nil {
+				return "", fmt.Errorf("ordenação: %w", err)
+			}
+			agg := "min("
+			if o.Desc {
+				agg = "max("
+			}
+			parts = append(parts, agg+expr+")"+dir)
+		default:
+			return "", fmt.Errorf("ordenação: informe measure OU dimension+level")
+		}
+	}
+	// estabiliza: níveis de eixo não citados entram depois, ascendente
+	for i := 0; i < nGroup; i++ {
+		if !used[i] {
+			parts = append(parts, strconv.Itoa(i+1))
+		}
+	}
+	return strings.Join(parts, ", "), nil
 }

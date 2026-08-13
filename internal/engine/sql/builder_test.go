@@ -1,6 +1,7 @@
 package sql_test
 
 import (
+	"strings"
 	"reflect"
 	"testing"
 
@@ -124,5 +125,68 @@ func TestBuildUnknownMeasure(t *testing.T) {
 	q := query.Query{Cube: "Sales", Measures: []string{"Inexistente"}}
 	if _, err := enginesql.Build(enginesql.Postgres{}, c, q); err == nil {
 		t.Fatal("esperava erro para medida inexistente")
+	}
+}
+
+func TestBuildOrderByMeasureAndLevel(t *testing.T) {
+	c := salesCube(t)
+	q := query.Query{
+		Cube:     "Sales",
+		Rows:     []query.LevelRef{{Dimension: "Time", Level: "Year"}, {Dimension: "Gender", Level: "Gender"}},
+		Measures: []string{"Unit Sales", "Store Sales"},
+		Order: []query.Sort{
+			{Measure: "Store Sales", Desc: true},
+			{Dimension: "Gender", Level: "Gender"},
+		},
+	}
+	st, err := enginesql.Build(enginesql.Postgres{}, c, q)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	// Store Sales é a 4ª coluna (posição 4 DESC); Gender é a 2ª; Year (1) entra
+	// no fim para estabilidade.
+	if !strings.Contains(st.SQL, "ORDER BY 4 DESC, 2, 1") {
+		t.Errorf("ORDER BY inesperado na SQL:\n%s", st.SQL)
+	}
+}
+
+func TestBuildOrderByRejectsUnknownKey(t *testing.T) {
+	c := salesCube(t)
+	q := query.Query{
+		Cube:     "Sales",
+		Rows:     []query.LevelRef{{Dimension: "Time", Level: "Year"}},
+		Measures: []string{"Unit Sales"},
+		Order:    []query.Sort{{Measure: "Inexistente"}},
+	}
+	if _, err := enginesql.Build(enginesql.Postgres{}, c, q); err == nil {
+		t.Fatal("esperava erro para chave de ordenação fora da consulta")
+	}
+}
+
+func TestBuildOrderByUnselectedKeys(t *testing.T) {
+	c := salesCube(t)
+	q := query.Query{
+		Cube:     "Sales",
+		Rows:     []query.LevelRef{{Dimension: "Gender", Level: "Gender"}},
+		Measures: []string{"Unit Sales"},
+		Order: []query.Sort{
+			{Dimension: "Time", Level: "Year"},          // nível fora do eixo → min()
+			{Measure: "Store Sales", Desc: true},        // medida fora do SELECT → expressão
+		},
+	}
+	st, err := enginesql.Build(enginesql.Postgres{}, c, q)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if !strings.Contains(st.SQL, `ORDER BY min("Time"."the_year"), sum("f"."store_sales")::float8 DESC, 1`) {
+		t.Errorf("ORDER BY inesperado:\n%s", st.SQL)
+	}
+	// o JOIN da dimensão Time entra só por causa da ordenação
+	if !strings.Contains(st.SQL, `JOIN "time_by_day" AS "Time"`) {
+		t.Errorf("JOIN de Time ausente:\n%s", st.SQL)
+	}
+	// e a coluna não entra no SELECT/GROUP BY
+	if strings.Contains(st.SQL, `GROUP BY "Gender"."gender", "Time"`) {
+		t.Errorf("nível de ordenação vazou para o GROUP BY:\n%s", st.SQL)
 	}
 }

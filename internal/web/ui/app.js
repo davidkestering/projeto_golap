@@ -3,14 +3,14 @@
 // Estado da aplicação.
 const state = {
   cube: null,
-  zones: { rows: [], cols: [], measures: [], filters: [] },
+  zones: { rows: [], cols: [], measures: [], filters: [], order: [] },
   samples: {}, // "dim|level" -> [membros de amostra]
   last: null,  // último resultado bruto
   view: "table", // table | bar | line
 };
 
 // Zonas (id da div -> chave no estado).
-const ZONES = [["zone-rows", "rows"], ["zone-cols", "cols"], ["zone-measures", "measures"], ["zone-filters", "filters"]];
+const ZONES = [["zone-rows", "rows"], ["zone-cols", "cols"], ["zone-measures", "measures"], ["zone-filters", "filters"], ["zone-order", "order"]];
 const PAGE_SIZE = 100;
 state.flatRes = null;
 state.sort = { col: -1, dir: 1 };
@@ -34,7 +34,8 @@ async function loadCubes() {
   body.forEach((c) => {
     const o = document.createElement("option");
     o.value = c.cubeName;
-    o.textContent = `${c.cubeName} (${c.measureCount} medidas)`;
+    // exibe o caption (nome de autoria preservado); o value segue o nome interno
+    o.textContent = `${c.cubeCaption || c.cubeName} (${c.measureCount} medidas)`;
     sel.appendChild(o);
   });
   if (body.length) loadSchema(body[0].cubeName);
@@ -43,7 +44,7 @@ async function loadCubes() {
 // ---- schema do cubo: campos ------------------------------------------------
 async function loadSchema(cube) {
   state.cube = cube;
-  state.zones = { rows: [], cols: [], measures: [], filters: [] };
+  state.zones = { rows: [], cols: [], measures: [], filters: [], order: [] };
   state.samples = {};
   renderZones();
   setStatus("carregando schema…");
@@ -104,14 +105,15 @@ function setupZones() {
       zone.classList.remove("over");
       let field;
       try { field = JSON.parse(e.dataTransfer.getData("application/json")); } catch { return; }
-      if (field.kind !== accept) return setStatus(`esta zona aceita "${accept}"`, true);
+      // uma zona pode aceitar mais de um tipo (ex.: Ordenação = medida + nível)
+      if (!accept.split(" ").includes(field.kind)) return setStatus(`esta zona aceita "${accept}"`, true);
       addToZone(zone.id, field);
     });
   });
 }
 
 function zoneKey(id) {
-  return { "zone-rows": "rows", "zone-cols": "cols", "zone-measures": "measures", "zone-filters": "filters" }[id];
+  return { "zone-rows": "rows", "zone-cols": "cols", "zone-measures": "measures", "zone-filters": "filters", "zone-order": "order" }[id];
 }
 
 function addToZone(zoneId, field) {
@@ -123,9 +125,19 @@ function addToZone(zoneId, field) {
     if (input === null) return;
     field.members = input.split(",").map((s) => s.trim()).filter(Boolean);
   }
+  if (key === "order") {
+    // medidas ordenam melhor decrescente por padrão; níveis, crescente
+    field.desc = field.kind === "measure";
+  }
   // evita duplicados simples
+  const mesmoCampo = (f) =>
+    f.kind === field.kind &&
+    (field.kind === "measure" ? f.name === field.name
+      : f.dimension === field.dimension && f.level === field.level);
   const exists = state.zones[key].some((f) =>
-    key === "measures" ? f.name === field.name : f.dimension === field.dimension && f.level === field.level
+    key === "order" ? mesmoCampo(f)
+      : key === "measures" ? f.name === field.name
+        : f.dimension === field.dimension && f.level === field.level
   );
   if (!exists) state.zones[key].push(field);
   renderZones();
@@ -138,13 +150,29 @@ function renderZones() {
     state.zones[key].forEach((f, i) => {
       const li = document.createElement("li");
       li.className = "chip";
-      li.dataset.kind = key === "measures" ? "measure" : "level";
-      let label = key === "measures" ? f.name : `${f.dimension} · ${f.level}`;
+      li.dataset.kind = key === "measures" ? "measure" : key === "order" ? f.kind : "level";
+      let label = key === "measures" ? f.name
+        : key === "order" ? (f.kind === "measure" ? f.name : `${f.dimension} · ${f.level}`)
+          : `${f.dimension} · ${f.level}`;
       if (key === "filters" && f.members) label += " = " + f.members.join(", ");
       li.append(label);
+      if (key === "order") {
+        // clique no chip alterna a direção da ordenação
+        const dir = document.createElement("span");
+        dir.className = "dir";
+        dir.textContent = f.desc ? " ▼" : " ▲";
+        dir.title = f.desc ? "decrescente (clique para crescente)" : "crescente (clique para decrescente)";
+        li.appendChild(dir);
+        li.style.cursor = "pointer";
+        li.onclick = (e) => {
+          if (e.target.className === "x") return;
+          f.desc = !f.desc;
+          renderZones();
+        };
+      }
       const x = document.createElement("span");
       x.className = "x"; x.textContent = "✕";
-      x.onclick = () => { state.zones[key].splice(i, 1); renderZones(); };
+      x.onclick = (e) => { e.stopPropagation(); state.zones[key].splice(i, 1); renderZones(); };
       li.appendChild(x);
       ul.appendChild(li);
     });
@@ -157,20 +185,58 @@ async function run() {
   if (!state.zones.measures.length) return setStatus("arraste ao menos uma medida", true);
   const rowsLevels = state.zones.rows.map((r) => ({ dimension: r.dimension, level: r.level }));
   const colsLevels = state.zones.cols.map((c) => ({ dimension: c.dimension, level: c.level }));
+  const measures = state.zones.measures.map((m) => m.name);
+  const filters = state.zones.filters.map((f) => ({ dimension: f.dimension, level: f.level, members: f.members || [] }));
+  const order = state.zones.order.map((o) =>
+    o.kind === "measure" ? { measure: o.name, desc: !!o.desc }
+      : { dimension: o.dimension, level: o.level, desc: !!o.desc });
   const payload = {
     cube: state.cube,
-    measures: state.zones.measures.map((m) => m.name),
+    measures,
     rows: [...rowsLevels, ...colsLevels], // todos como group-by; o pivot é feito no cliente
-    filters: state.zones.filters.map((f) => ({ dimension: f.dimension, level: f.level, members: f.members || [] })),
+    filters,
+    order,
   };
   setStatus("executando…");
-  const { ok, body } = await api("/saiku/api/query", {
+  const postQ = (p) => api("/saiku/api/query", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(p),
   });
+  const { ok, body } = await postQ(payload);
   if (!ok) { setStatus(body.error || "erro na consulta", true); return; }
   state.last = body;
+
+  // Totais: recalculados no servidor com o agregador de cada medida (média de
+  // médias não!) — total geral + total por linha/coluna quando há pivot.
+  state.totals = null;
+  const querTotais = $("#totais").checked && (rowsLevels.length + colsLevels.length > 0);
+  if (querTotais) {
+    const base = { cube: state.cube, measures, filters };
+    const jobs = [postQ({ ...base, rows: [] })]; // total geral
+    const temPivot = rowsLevels.length > 0 && colsLevels.length > 0;
+    if (temPivot) {
+      jobs.push(postQ({ ...base, rows: rowsLevels }));  // total por linha
+      jobs.push(postQ({ ...base, rows: colsLevels }));  // total por coluna
+    }
+    const rs = await Promise.all(jobs);
+    if (rs.every((r) => r.ok)) {
+      const mapa = (res, nLev) => {
+        const m = new Map();
+        (res.rows || []).forEach((r) => {
+          m.set(r.slice(0, nLev).map((c) => c.formatted).join(""),
+            r.slice(nLev).map((c) => c.formatted));
+        });
+        return m;
+      };
+      state.totals = {
+        grand: (rs[0].body.rows[0] || []).map((c) => c.formatted),
+        rowT: temPivot ? mapa(rs[1].body, rowsLevels.length) : null,
+        colT: temPivot ? mapa(rs[2].body, colsLevels.length) : null,
+      };
+    }
+  }
+
   setStatus(`${body.rows.length} linha(s)`);
   $("#sql").textContent = body.sql || "";
   renderResult(body);
@@ -239,6 +305,13 @@ function renderFlatView() {
     });
     html += "</tr>";
   });
+  // total geral fixado no rodapé (fora de ordenação/paginação)
+  if (state.totals && state.totals.grand.length) {
+    html += `<tr class="total-row"><td>Total</td>`;
+    for (let i = 1; i < cols.length - state.totals.grand.length; i++) html += "<td></td>";
+    state.totals.grand.forEach((v) => (html += `<td class="measure">${esc(v)}</td>`));
+    html += "</tr>";
+  }
   html += "</tbody></table>";
   if (total > PAGE_SIZE) {
     html += `<div class="pager">
@@ -272,6 +345,7 @@ function renderPivot(res, nRow, nCol, nMeas) {
   });
 
   state.gridCtx = { mode: "pivot", rowKeys, colKeys, rowLevels: state.zones.rows, colLevels: state.zones.cols };
+  const tot = state.totals; // totais recalculados no servidor (podem ser null)
   const rowHead = state.zones.rows.map((r) => r.level);
   let html = "<table><thead><tr>";
   rowHead.forEach((n) => (html += `<th rowspan="${nMeas > 1 ? 2 : 1}">${esc(n)}</th>`));
@@ -279,10 +353,15 @@ function renderPivot(res, nRow, nCol, nMeas) {
     const label = esc(ck.join(" / "));
     html += nMeas > 1 ? `<th class="grp" colspan="${nMeas}">${label}</th>` : `<th class="measure">${label}</th>`;
   });
+  if (tot && tot.rowT) {
+    html += nMeas > 1 ? `<th class="grp total-col" colspan="${nMeas}">Total</th>`
+      : `<th class="measure total-col">Total</th>`;
+  }
   html += "</tr>";
   if (nMeas > 1) {
     html += "<tr>";
     colKeys.forEach(() => measNames.forEach((mn) => (html += `<th class="measure">${esc(mn)}</th>`)));
+    if (tot && tot.rowT) measNames.forEach((mn) => (html += `<th class="measure total-col">${esc(mn)}</th>`));
     html += "</tr>";
   }
   html += "</thead><tbody>";
@@ -297,8 +376,23 @@ function renderPivot(res, nRow, nCol, nMeas) {
         html += `<td class="measure clickable" data-r="${rki}" data-c="${cki}">${esc(v == null ? "" : v)}</td>`;
       }
     });
+    if (tot && tot.rowT) {
+      const tv = tot.rowT.get(rkS) || [];
+      for (let m = 0; m < nMeas; m++) html += `<td class="measure total-cell">${esc(tv[m] == null ? "" : tv[m])}</td>`;
+    }
     html += "</tr>";
   });
+  // linha de totais por coluna + total geral no canto
+  if (tot && tot.colT) {
+    html += `<tr class="total-row"><td>Total</td>`;
+    for (let i = 1; i < nRow; i++) html += "<td></td>";
+    colKeys.forEach((ck) => {
+      const tv = tot.colT.get(ck.join(SEP)) || [];
+      for (let m = 0; m < nMeas; m++) html += `<td class="measure">${esc(tv[m] == null ? "" : tv[m])}</td>`;
+    });
+    for (let m = 0; m < nMeas; m++) html += `<td class="measure total-cell">${esc(tot.grand[m] == null ? "" : tot.grand[m])}</td>`;
+    html += "</tr>";
+  }
   html += "</tbody></table>";
   $("#grid").innerHTML = html;
 }
@@ -475,7 +569,9 @@ async function openQuery(name) {
   if (!q) return;
   $("#cube").value = q.cube;
   await loadSchema(q.cube);            // popula campos e zera as zonas
-  state.zones = JSON.parse(JSON.stringify(q.zones));
+  state.zones = Object.assign(
+    { rows: [], cols: [], measures: [], filters: [], order: [] },
+    JSON.parse(JSON.stringify(q.zones)));
   renderZones();
   setStatus("consulta aberta: " + name);
 }
@@ -584,53 +680,6 @@ function renderCellSet(cs) {
   $("#grid").innerHTML = html;
 }
 
-// ---- autenticação ----------------------------------------------------------
-let authMode = "login";
-
-async function checkAuth() {
-  const { ok, body } = await api("/saiku/api/auth/me");
-  if (ok) { showApp(body); } else { showLogin(); }
-}
-function showApp(me) {
-  $("#auth").hidden = true;
-  if (me && me.username && !me.authDisabled) {
-    $("#whoami").textContent = me.username + " · " + me.role;
-    $("#logout").hidden = false;
-  }
-  // Gerenciar cubos é restrito a admin (ou quando a auth está desligada).
-  $("#manage").hidden = !(me && (me.role === "admin" || me.authDisabled));
-  loadCubes();
-}
-function showLogin() {
-  $("#auth").hidden = false;
-  $("#auth-user").focus();
-}
-async function doAuth(e) {
-  e.preventDefault();
-  const username = $("#auth-user").value.trim(), password = $("#auth-pass").value;
-  const path = authMode === "login" ? "/saiku/api/auth/login" : "/saiku/api/auth/register";
-  const { ok, body } = await api(path, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }),
-  });
-  if (!ok) { $("#auth-error").textContent = body.error || "falha na autenticação"; return; }
-  $("#auth-error").textContent = "";
-  showApp(body);
-}
-function switchAuthMode(e) {
-  e.preventDefault();
-  authMode = authMode === "login" ? "register" : "login";
-  const reg = authMode === "register";
-  $("#auth-mode-label").textContent = reg ? "Criar conta" : "Entrar";
-  $("#auth-submit").textContent = reg ? "Registrar" : "Entrar";
-  $("#auth-switch-text").textContent = reg ? "Já tem conta?" : "Não tem conta?";
-  $("#auth-switch").textContent = reg ? "Entrar" : "Registrar";
-  $("#auth-error").textContent = "";
-}
-async function logout() {
-  await api("/saiku/api/auth/logout", { method: "POST" });
-  location.reload();
-}
-
 // ---- gerenciar cubos -------------------------------------------------------
 const SCHEMA_EXAMPLE = `schema: Inventory
 cubes:
@@ -655,6 +704,133 @@ const postJSON = (obj) => ({ method: "POST", headers: { "Content-Type": "applica
 async function openSchemas() {
   await renderSchemas();
   $("#schemas-modal").hidden = false;
+  loadBuilderTables(); // construtor visual (idempotente)
+}
+
+// ---- construtor visual de cubos --------------------------------------------
+// Fluxo: escolhe tabela/view → marca papéis dos campos (medida/dimensão) →
+// nomeia → "Gerar YAML" preenche o editor abaixo (validar/adicionar seguem o
+// pipeline normal de schemas). Dimensões saem degeneradas (colunas da própria
+// tabela), sem JOIN — o engine agrupa e enumera membros direto na fonte.
+const AGGS_BUILDER = [
+  ["sum", "Soma"], ["avg", "Média"], ["count", "Contagem"],
+  ["distinct-count", "Distintos"], ["min", "Mínimo"], ["max", "Máximo"],
+];
+let builderTablesLoaded = false;
+
+function roleSugerido(c) {
+  if (c.name === "id" || c.name.endsWith("_id")) return "ignorar";
+  if (!c.numeric) return "dimensao";
+  // inteiros "categóricos" comuns lêem melhor como dimensão
+  if (/(^|_)(ano|mes|exercicio|numero|nivel|bimestre|trimestre|semestre)($|_)/.test(c.name)) return "dimensao";
+  return "medida";
+}
+
+async function loadBuilderTables() {
+  if (builderTablesLoaded) return;
+  const sel = $("#b-table");
+  const { ok, body } = await api("/saiku/api/db/tables");
+  if (!ok || !Array.isArray(body)) {
+    sel.innerHTML = '<option value="">— sem acesso aos metadados —</option>';
+    return;
+  }
+  builderTablesLoaded = true;
+  const porSchema = {};
+  for (const t of body) (porSchema[t.schema] = porSchema[t.schema] || []).push(t);
+  sel.innerHTML = '<option value="">— selecione —</option>' +
+    Object.keys(porSchema).sort().map((sc) =>
+      `<optgroup label="${esc(sc)}">` + porSchema[sc].map((t) =>
+        `<option value="${esc(t.schema)}.${esc(t.name)}">${esc(t.name)}${t.type === "view" ? " · view" : ""}</option>`
+      ).join("") + `</optgroup>`
+    ).join("");
+}
+
+async function loadBuilderCols() {
+  const alvo = $("#b-table").value;
+  const wrap = $("#b-cols");
+  wrap.innerHTML = "";
+  if (!alvo) return;
+  const i = alvo.indexOf(".");
+  const schema = alvo.slice(0, i), table = alvo.slice(i + 1);
+  const { ok, body } = await api(
+    `/saiku/api/db/columns?schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}`);
+  if (!ok || !Array.isArray(body)) {
+    wrap.innerHTML = '<div class="empty">erro ao listar colunas</div>';
+    return;
+  }
+  const aggOpts = AGGS_BUILDER.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  wrap.innerHTML =
+    `<div class="b-row b-head"><span>Campo</span><span>Papel</span><span>Agregador</span><span>Nome de exibição</span></div>` +
+    body.map((c, idx) => {
+      const role = roleSugerido(c);
+      return `<div class="b-row" data-col="${esc(c.name)}">
+        <span class="b-col">${esc(c.name)} <em>${esc(c.dataType)}</em></span>
+        <select class="b-role">
+          <option value="ignorar"${role === "ignorar" ? " selected" : ""}>ignorar</option>
+          <option value="medida"${role === "medida" ? " selected" : ""}${c.numeric ? "" : " disabled"}>medida</option>
+          <option value="dimensao"${role === "dimensao" ? " selected" : ""}>dimensão</option>
+        </select>
+        <select class="b-agg"${role === "medida" ? "" : " hidden"}>${aggOpts}</select>
+        <input class="b-label" type="text" value="${esc(rotuloBonito(c.name))}">
+      </div>`;
+    }).join("");
+}
+
+// "valor_empenhado" → "Valor Empenhado"
+function rotuloBonito(coluna) {
+  return coluna.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+}
+
+function yamlStr(s) {
+  return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+}
+
+function gerarYamlBuilder() {
+  const alvo = $("#b-table").value;
+  const nome = $("#b-name").value.trim();
+  const status = $("#b-status");
+  if (!alvo) { status.textContent = "escolha uma tabela ou view"; return; }
+  if (!nome) { status.textContent = "dê um nome ao cubo"; return; }
+  const i = alvo.indexOf(".");
+  const schema = alvo.slice(0, i), table = alvo.slice(i + 1);
+
+  const medidas = [], dims = [];
+  $("#b-cols").querySelectorAll(".b-row[data-col]").forEach((row) => {
+    const col = row.dataset.col;
+    const role = row.querySelector(".b-role").value;
+    const rotulo = row.querySelector(".b-label").value.trim() || rotuloBonito(col);
+    if (role === "medida") {
+      const agg = row.querySelector(".b-agg").value;
+      medidas.push({ col, rotulo, agg });
+    } else if (role === "dimensao") {
+      dims.push({ col, rotulo });
+    }
+  });
+  if (!medidas.length) { status.textContent = "marque ao menos um campo como medida"; return; }
+  if (!dims.length) { status.textContent = "marque ao menos um campo como dimensão"; return; }
+
+  const linhas = [];
+  linhas.push(`schema: ${yamlStr(nome)}`);
+  linhas.push("cubes:");
+  linhas.push(`  - name: ${yamlStr(nome)}`);
+  linhas.push(`    fact: ${yamlStr(table)}`);
+  linhas.push(`    factSchema: ${yamlStr(schema)}`);
+  linhas.push(`    defaultMeasure: ${yamlStr(medidas[0].rotulo)}`);
+  linhas.push("    measures:");
+  for (const m of medidas) {
+    const fmt = (m.agg === "count" || m.agg === "distinct-count") ? "" : ', format: "#,###.00"';
+    linhas.push(`      - {name: ${yamlStr(m.rotulo)}, column: ${yamlStr(m.col)}, agg: ${m.agg}${fmt}}`);
+  }
+  linhas.push("    dimensions:");
+  for (const d of dims) {
+    // dimensão degenerada: sem table/foreignKey — a coluna vive na própria fonte
+    linhas.push(`      - name: ${yamlStr(d.rotulo)}`);
+    linhas.push("        levels:");
+    linhas.push(`          - {name: ${yamlStr(d.rotulo)}, column: ${yamlStr(d.col)}}`);
+  }
+  $("#schema-text").value = linhas.join("\n") + "\n";
+  status.textContent = `YAML gerado (${medidas.length} medida(s), ${dims.length} dimensão(ões)) — valide e adicione abaixo.`;
+  schemaStatus("", "");
 }
 async function renderSchemas() {
   const { ok, body } = await api("/saiku/api/schemas");
@@ -735,11 +911,17 @@ $("#mdx-run").addEventListener("click", mdxExecute);
 $("#mdx-validate").addEventListener("click", mdxValidate);
 $("#mdx-from-builder").addEventListener("click", () => { $("#mdx-text").value = mdxFromBuilder(); setStatus("MDX gerado do construtor"); });
 $("#export-csv").addEventListener("click", exportCSV);
-$("#auth-form").addEventListener("submit", doAuth);
-$("#auth-switch").addEventListener("click", switchAuthMode);
-$("#logout").addEventListener("click", logout);
 $("#manage").addEventListener("click", openSchemas);
 $("#schemas-close").addEventListener("click", () => { $("#schemas-modal").hidden = true; });
+$("#b-table").addEventListener("change", loadBuilderCols);
+$("#b-gerar").addEventListener("click", gerarYamlBuilder);
+$("#b-cols").addEventListener("change", (e) => {
+  // papel → mostra/esconde o agregador da linha
+  if (e.target.classList.contains("b-role")) {
+    const agg = e.target.closest(".b-row").querySelector(".b-agg");
+    if (agg) agg.hidden = e.target.value !== "medida";
+  }
+});
 $("#schema-validate").addEventListener("click", validateSchema);
 $("#schema-add").addEventListener("click", addSchema);
 $("#schema-example").addEventListener("click", () => { $("#schema-text").value = SCHEMA_EXAMPLE; schemaStatus(""); });
@@ -748,4 +930,4 @@ $("#schemas-list").addEventListener("click", (e) => {
   if (b) deleteSchema(b.dataset.schema);
 });
 refreshOpenSelect();
-checkAuth();
+loadCubes();

@@ -26,7 +26,7 @@ cubo de demonstração **FoodMart** carregado automaticamente no primeiro boot
 
 | O quê | Onde |
 |---|---|
-| 🖥️ **Interface visual** | **http://localhost:8088/ui/** — login demo **`admin` / `admin`** |
+| 🖥️ **Interface visual** | **http://localhost:8088/ui/** — acesso direto, sem login |
 | ❤️ Saúde / prontidão | `curl localhost:8088/health` · `curl localhost:8088/ready` |
 | ℹ️ Info do serviço | `curl localhost:8088/saiku/api/info` |
 | 📖 Manual técnico | abra [`DOCS/index.html`](DOCS/index.html) no navegador |
@@ -35,8 +35,8 @@ Para derrubar: `make down`. **Sem `make` no host?** Crie os diretórios de
 persistência (graváveis pelo container) e suba pelo compose:
 
 ```sh
-mkdir -p deploy/data/schemas deploy/data/users
-chmod 777 deploy/data/schemas deploy/data/users
+mkdir -p deploy/data/schemas
+chmod 777 deploy/data/schemas
 docker compose -f deploy/docker-compose.yml up --build -d
 ```
 
@@ -49,8 +49,7 @@ docker compose -f deploy/docker-compose.yml up --build -d
 
 ### 1) Pela interface visual (recomendado)
 
-1. Abra **http://localhost:8088/ui/** e faça login com **`admin` / `admin`**
-   (ou clique em **Registrar** para criar uma conta comum).
+1. Abra **http://localhost:8088/ui/** — a interface abre direto nos cubos, sem login.
 2. No modo **Construtor**: escolha o **Cubo** (ex.: `Sales`) no topo.
 3. **Arraste** medidas (verdes) e níveis (roxos) da barra esquerda para as zonas
    **Linhas / Colunas / Medidas / Filtros** e clique **▶ Executar**.
@@ -60,29 +59,25 @@ docker compose -f deploy/docker-compose.yml up --build -d
 
 ### 2) Pela API REST (terminal)
 
-Com a autenticação ligada (padrão), faça login uma vez e reúse o cookie:
+A API é aberta — não há login nem cookie de sessão:
 
 ```sh
-# 1) login -> guarda o cookie de sessão
-curl -c cookies.txt -X POST localhost:8088/saiku/api/auth/login \
-  -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin"}'
-
-# 2) consulta tabular (modelo JSON, sem MDX)
-curl -b cookies.txt -X POST localhost:8088/saiku/api/query \
+# consulta tabular (modelo JSON, sem MDX)
+curl -X POST localhost:8088/saiku/api/query \
   -H 'Content-Type: application/json' -d '{
     "cube":"Sales",
     "rows":[{"dimension":"Store","level":"Store State"}],
     "measures":["Unit Sales","Store Sales"]
   }'
 
-# 3) ou MDX direto
-curl -b cookies.txt -X POST localhost:8088/saiku/api/mdx/execute \
+# ou MDX direto
+curl -X POST localhost:8088/saiku/api/mdx/execute \
   -H 'Content-Type: application/json' -d '{
     "mdx":"SELECT {[Measures].[Unit Sales]} ON COLUMNS, [Store].[Store Country].Members ON ROWS FROM [Sales]"
   }'
 ```
 
-Descobrir o que existe: `curl -b cookies.txt localhost:8088/saiku/api/discover`
+Descobrir o que existe: `curl localhost:8088/saiku/api/discover`
 (cubos) e `.../{conn}/{catalog}/{schema}/{cube}/metadata` (dimensões e medidas).
 Há ainda a **AI Query API** (`/saiku/api/ai/cubes`, `/ai/schema/{cube}`,
 `POST /ai/query`) — schema auto-descritivo e validação tipada, pensada para LLMs.
@@ -97,7 +92,7 @@ liga dimensões/níveis/medidas a tabelas e colunas do seu banco.
 
 ### Pela interface (mais fácil)
 
-1. Logado como **admin**, clique em **⬢ Cubos** no topo.
+1. Clique em **⬢ Cubos** no topo.
 2. No modal, clique **Exemplo** (preenche um YAML pronto), ajuste, e use
    **Validar** (confere sem aplicar) → **Adicionar**.
 3. O cubo novo aparece no seletor **Cubo** — selecione e monte sua consulta.
@@ -106,15 +101,15 @@ liga dimensões/níveis/medidas a tabelas e colunas do seu banco.
 
 ```sh
 # valida sem aplicar (dry-run)
-curl -b cookies.txt -X POST localhost:8088/saiku/api/schemas/validate \
+curl -X POST localhost:8088/saiku/api/schemas/validate \
   -H 'Content-Type: application/json' -d '{"content":"<seu YAML aqui>"}'
 
-# adiciona (papel admin)
-curl -b cookies.txt -X POST localhost:8088/saiku/api/schemas \
+# adiciona
+curl -X POST localhost:8088/saiku/api/schemas \
   -H 'Content-Type: application/json' -d '{"content":"<seu YAML aqui>"}'
 
-curl -b cookies.txt localhost:8088/saiku/api/schemas                 # listar
-curl -b cookies.txt -X DELETE localhost:8088/saiku/api/schemas/Inventory   # remover (admin)
+curl localhost:8088/saiku/api/schemas                 # listar
+curl -X DELETE localhost:8088/saiku/api/schemas/Inventory   # remover
 ```
 
 ### Formato YAML de um cubo
@@ -150,9 +145,9 @@ cubes:
 - O **formato completo** (XML e YAML, com hierarquias, tempo, parent-child) está
   no manual, seção *Formatos de schema*.
 
-> **Persistência (ligada por padrão):** o `docker-compose.yml` monta volumes
-> **locais** em `deploy/data/` — os cubos adicionados (`deploy/data/schemas/`) e os
-> usuários registrados (`deploy/data/users/`) **sobrevivem a restarts**. O engine
+> **Persistência (ligada por padrão):** o `docker-compose.yml` monta um volume
+> **local** em `deploy/data/` — os cubos adicionados (`deploy/data/schemas/`)
+> **sobrevivem a restarts**. O engine
 > recarrega os schemas de lá na subida. Esses dados são ignorados pelo git
 > (`.gitignore`). Alternativa: aponte `CUBODW_SCHEMA` para um arquivo de schema
 > fixo no boot.
@@ -168,25 +163,16 @@ cubes:
 | `CUBODW_SCHEMA` | — | Schema fixo no boot (`.xml` Mondrian \| `.yml/.yaml` YAML). Vazio → FoodMart embutido |
 | `CUBODW_SCHEMAS_DIR` | `/data/schemas` *(compose)* | Dir para **persistir** cubos adicionados em runtime. Vazio → só memória |
 | `CUBODW_CACHE_SIZE` | `256` | Nº de resultados em cache (FIFO). `0` desabilita |
-| `CUBODW_AUTH_ENABLED` | `true` | Liga a autenticação + middleware de proteção |
-| `CUBODW_AUTH_SECRET` | — | Segredo HMAC que assina os cookies. **Obrigatório**: com auth ligada e fora de `CUBODW_DEV_MODE`, o boot **falha** se vazio ou igual ao segredo público de dev |
-| `CUBODW_ADMIN_USER` | `admin` | Usuário do admin inicial (criado só quando não há usuários) |
-| `CUBODW_ADMIN_PASSWORD` | — | Senha do admin inicial. **Obrigatória** para semear o admin em produção (sem ela e sem `CUBODW_DEV_MODE`, o boot falha se não houver usuários) |
-| `CUBODW_DEV_MODE` | `false` | Afrouxa exigências de produção: aceita segredo de dev e semeia `admin`/`admin`. **Nunca use em produção** |
-| `CUBODW_USERS_FILE` | `/data/users/users.json` *(compose)* | Persiste usuários em JSON. Vazio → só memória |
 | `CUBODW_CONNECTION` | `foodmart` | Nome lógico da conexão na descoberta |
 
-No `make up`, o `CUBODW_PG_DSN`, `CUBODW_SCHEMAS_DIR` e `CUBODW_USERS_FILE` já vêm
-configurados no `deploy/docker-compose.yml` (Postgres da stack + volumes locais em
-`deploy/data/`) — não precisa fazer nada para o demo persistir cubos e usuários.
+No `make up`, o `CUBODW_PG_DSN` e o `CUBODW_SCHEMAS_DIR` já vêm configurados no
+`deploy/docker-compose.yml` (Postgres da stack + volume local em `deploy/data/`)
+— não precisa fazer nada para o demo persistir cubos.
 
-> **Segurança (produção):** o engine **exige** `CUBODW_AUTH_SECRET` e
-> `CUBODW_ADMIN_PASSWORD` quando a autenticação está ligada — o boot **falha** sem
-> eles (evita o antigo `admin`/`admin` e o segredo público de dev). O
-> `docker-compose.yml` define valores só de **demo** (marcados como "troque em
-> produção"). Para produção, gere um segredo forte (`openssl rand -hex 32`) e uma
-> senha própria, de preferência via secrets. Em desenvolvimento, `CUBODW_DEV_MODE=true`
-> restaura os defaults de conveniência (`admin`/`admin` + segredo de dev).
+> **Segurança (produção):** o engine **não tem autenticação** — toda a API e a UI
+> são abertas a quem alcança a porta. Não publique o serviço diretamente na
+> internet sem uma camada de proteção externa (rede privada, VPN, allowlist de IP
+> ou autenticação no proxy reverso).
 
 ---
 
@@ -206,7 +192,7 @@ configurados no `deploy/docker-compose.yml` (Postgres da stack + volumes locais 
   SQL Server, Oracle (testados por *golden tests*).
 - **UI visual** (`/ui/`): construtor drag-and-drop, cross-tab, gráficos,
   drill-through, editor MDX, CSV, ordenação/paginação, salvar/abrir.
-- **Autenticação + papéis** (admin/user), registro aberto, sessão por cookie HMAC.
+- **Acesso aberto**: sem login, sem sessão — UI e API livres para quem alcança a porta.
 - **Gerenciador de cubos**: criar/registrar/remover cubos em runtime.
 
 **Ainda não** (erro claro): mostrar todos os membros em `CrossJoin` multi-binding,
@@ -237,7 +223,6 @@ Tudo roda em containers — não é preciso ter Go instalado no host.
 cmd/cubodw/              CLI (cobra): serve-engine | healthcheck | version
 internal/
   config/                configuração via env
-  auth/                  store de usuários (bcrypt) + tokens de sessão (HMAC)
   demo/                  schema FoodMart embutido (cubo padrão)
   engine/
     metadata/            IR multidimensional
@@ -250,7 +235,7 @@ internal/
     discover/            descoberta de metadados (multi-schema)
     queryexec/           execução no Postgres + cache + drill-through
     mdxeval/             avaliador MDX -> CellSet (set ops, WITH, tempo, …)
-  web/                   servidor HTTP, auth, schemas, API REST + UI embutida (ui/)
+  web/                   servidor HTTP, schemas, API REST + UI embutida (ui/)
 deploy/
   engine/Dockerfile      build multi-stage (distroless)
   docker-compose.yml     engine + postgres:16

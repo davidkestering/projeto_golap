@@ -218,6 +218,17 @@ func validateAIQuery(c *metadata.Cube, q query.Query) *aiValidationError {
 			return verr
 		}
 	}
+	for _, o := range q.Order {
+		if o.Measure != "" {
+			if _, ok := c.FindMeasure(o.Measure); !ok {
+				return &aiValidationError{Status: "VALIDATION_ERROR", Field: "order.measure", Value: o.Measure, Message: "medida inexistente", Available: measureNames(c)}
+			}
+			continue
+		}
+		if verr := validateLevelRef(c, "order", query.LevelRef{Dimension: o.Dimension, Hierarchy: o.Hierarchy, Level: o.Level}); verr != nil {
+			return verr
+		}
+	}
 	return nil
 }
 

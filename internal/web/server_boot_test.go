@@ -1,92 +1,54 @@
 package web
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"cubodw/internal/config"
 )
 
-// Estes testes travam as garantias de segurança no boot: com autenticação
-// ligada, o servidor recusa subir sem um segredo de sessão forte e sem uma
-// senha de admin — evitando o antigo admin/admin e o segredo público de dev.
+// O motor não tem autenticação: sobe sem segredo/usuário e não expõe rotas de
+// login. Estes testes travam esse contrato.
 
-func TestBootFailsWithoutAuthSecret(t *testing.T) {
-	// Auth ligada, sem secret, fora de DevMode → boot deve falhar.
-	_, err := NewServer(config.Config{
-		HTTPAddr: ":0", ConnectionName: "foodmart",
-		AuthEnabled: true, AdminPassword: "s3nha-forte",
-	})
-	if err == nil {
-		t.Fatal("esperava falha de boot sem CUBODW_AUTH_SECRET")
-	}
-	if !strings.Contains(err.Error(), "CUBODW_AUTH_SECRET") {
-		t.Errorf("erro inesperado: %v", err)
+func TestBootSemAuth(t *testing.T) {
+	if _, err := NewServer(config.Config{HTTPAddr: ":0", ConnectionName: "foodmart"}); err != nil {
+		t.Fatalf("boot não deveria exigir configuração de auth: %v", err)
 	}
 }
 
-func TestBootRejectsPublicDevSecret(t *testing.T) {
-	// O segredo público de dev não vale em produção.
-	_, err := NewServer(config.Config{
-		HTTPAddr: ":0", ConnectionName: "foodmart",
-		AuthEnabled: true, AuthSecret: devSecret, AdminPassword: "s3nha-forte",
-	})
-	if err == nil {
-		t.Fatal("esperava falha de boot com o segredo público de dev")
-	}
-}
-
-func TestBootFailsWithoutAdminPassword(t *testing.T) {
-	// Auth ligada, secret ok, sem usuários e sem senha de admin → boot falha.
-	_, err := NewServer(config.Config{
-		HTTPAddr: ":0", ConnectionName: "foodmart",
-		AuthEnabled: true, AuthSecret: "um-segredo-de-producao-bem-longo",
-	})
-	if err == nil {
-		t.Fatal("esperava falha de boot sem CUBODW_ADMIN_PASSWORD")
-	}
-	if !strings.Contains(err.Error(), "CUBODW_ADMIN_PASSWORD") {
-		t.Errorf("erro inesperado: %v", err)
-	}
-}
-
-func TestBootSucceedsWithSecretAndAdmin(t *testing.T) {
-	// Config de produção válida: sobe e o admin definido consegue logar.
-	s, err := NewServer(config.Config{
-		HTTPAddr: ":0", ConnectionName: "foodmart",
-		AuthEnabled: true, AuthSecret: "um-segredo-de-producao-bem-longo",
-		AdminUser: "chefe", AdminPassword: "s3nha-forte",
-	})
-	if err != nil {
-		t.Fatalf("boot deveria suceder: %v", err)
-	}
-	ts := httptest.NewServer(s.http.Handler)
+func TestRotasDeLoginNaoExistem(t *testing.T) {
+	ts := newTestServer(t)
 	defer ts.Close()
 
-	resp, _ := http.Post(ts.URL+"/saiku/api/auth/login", "application/json",
-		strings.NewReader(`{"username":"chefe","password":"s3nha-forte"}`))
-	var body map[string]any
-	json.NewDecoder(resp.Body).Decode(&body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || body["role"] != "admin" {
-		t.Fatalf("login do admin definido falhou: %d %v", resp.StatusCode, body)
-	}
-
-	// admin/admin NÃO deve existir nesta config de produção.
-	resp, _ = http.Post(ts.URL+"/saiku/api/auth/login", "application/json",
-		strings.NewReader(`{"username":"admin","password":"admin"}`))
-	resp.Body.Close()
-	if resp.StatusCode == http.StatusOK {
-		t.Fatal("admin/admin não deveria existir fora do DevMode")
+	for _, path := range []string{"/saiku/api/auth/me", "/saiku/api/auth/login", "/saiku/api/auth/register", "/saiku/api/auth/logout"} {
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: status = %d, quero 404 (rota removida)", path, resp.StatusCode)
+		}
 	}
 }
 
-func TestBootDisabledAuthNeedsNoSecret(t *testing.T) {
-	// Com auth desligada, nenhum segredo/admin é exigido.
-	if _, err := NewServer(config.Config{HTTPAddr: ":0", ConnectionName: "foodmart"}); err != nil {
-		t.Fatalf("auth desligada não deveria exigir secret: %v", err)
+// Sem middleware, um cliente anônimo alcança as rotas antes restritas a admin.
+func TestEndpointsAbertosSemCookie(t *testing.T) {
+	ts := newTestServer(t)
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/saiku/api/info")
+	if err != nil {
+		t.Fatalf("GET /saiku/api/info: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("info: status = %d, quero 200", resp.StatusCode)
+	}
+
+	resp2, _ := postSchema(ts.URL, "/saiku/api/schemas", testCubeYAML)
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusCreated {
+		t.Errorf("POST /saiku/api/schemas anônimo: status = %d, quero 201", resp2.StatusCode)
 	}
 }

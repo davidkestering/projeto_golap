@@ -15,12 +15,26 @@ type Query struct {
 	// Totals acrescenta uma linha de total geral (todas as medidas sobre o
 	// conjunto filtrado, sem agrupar por níveis).
 	Totals bool `json:"totals,omitempty"`
+	// Order ordena o resultado pelas chaves dadas, na sequência informada
+	// (cada chave é uma medida OU um nível já presente na consulta). Vazio =
+	// ordenação padrão pelos níveis de eixo.
+	Order []Sort `json:"order,omitempty"`
 	// Limit/Offset paginam o resultado no servidor. Limit <= 0 aplica o teto
 	// padrão (sql.MaxRows); um Limit explícito é respeitado até esse teto.
 	// Offset pula linhas (paginação por página). Só têm efeito em consultas
 	// agrupadas (com níveis em linhas/colunas).
 	Limit  int `json:"limit,omitempty"`
 	Offset int `json:"offset,omitempty"`
+}
+
+// Sort é uma chave de ordenação: uma medida (Measure) OU um nível
+// (Dimension/Hierarchy/Level) que participe da consulta. Desc inverte.
+type Sort struct {
+	Measure   string `json:"measure,omitempty"`
+	Dimension string `json:"dimension,omitempty"`
+	Hierarchy string `json:"hierarchy,omitempty"`
+	Level     string `json:"level,omitempty"`
+	Desc      bool   `json:"desc,omitempty"`
 }
 
 // LevelRef referencia um nível de uma hierarquia/dimensão.

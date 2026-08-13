@@ -26,22 +26,12 @@ services:
     environment:
       CUBODW_HTTP_ADDR: ":8080"
       CUBODW_PG_DSN: "postgres://cubodw:cubodw@postgres:5432/foodmart?sslmode=disable"
-      # Persistência local (bind mounts abaixo): cubos adicionados em runtime e
-      # usuários sobrevivem a restarts. Os dirs ficam em deploy/data/ (criados
-      # com permissão de escrita pelo `make up`).
+      # Persistência local (bind mount abaixo): cubos adicionados em runtime
+      # sobrevivem a restarts. O dir fica em deploy/data/ (criado com permissão
+      # de escrita pelo `make up`).
       CUBODW_SCHEMAS_DIR: "/data/schemas"
-      CUBODW_USERS_FILE: "/data/users/users.json"
-      # ─── Credenciais do DEMO — TROQUE ANTES DE IR A PRODUÇÃO ───────────────
-      # O engine exige um segredo de sessão e uma senha de admin (senão o boot
-      # falha). Estes valores existem só para o demo local. Em produção, gere um
-      # segredo forte (ex.: `openssl rand -hex 32`) e defina uma senha própria,
-      # de preferência via secrets/variáveis de ambiente, não no arquivo.
-      CUBODW_AUTH_SECRET: "demo-somente-troque-em-producao-0123456789abcdef"
-      CUBODW_ADMIN_USER: "admin"
-      CUBODW_ADMIN_PASSWORD: "admin"
     volumes:
       - ./data/schemas:/data/schemas
-      - ./data/users:/data/users
     ports:
       # Host 8088 -> container 8080 (evita conflito com outros serviços na 8080 do host).
       - "8088:8080"

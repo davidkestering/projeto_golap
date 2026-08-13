@@ -17,8 +17,8 @@ import (
 )
 
 // schemasAPI gerencia o catálogo de schemas/cubos em tempo de execução:
-// listar, validar, adicionar e remover. Adicionar/remover exigem papel admin
-// (ver isAdminOnly em auth.go). A persistência em disco é opcional (dir vazio =
+// listar, validar, adicionar e remover. Todos os endpoints são abertos (o motor
+// não tem autenticação). A persistência em disco é opcional (dir vazio =
 // só em memória).
 type schemasAPI struct {
 	svc   *discover.Service

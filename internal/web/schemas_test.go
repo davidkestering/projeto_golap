@@ -52,7 +52,7 @@ func addedNames(t *testing.T, ts, yaml string) (string, string) {
 }
 
 func TestSchemasAddListDelete(t *testing.T) {
-	ts := newTestServer(t) // auth desligada neste helper
+	ts := newTestServer(t)
 	defer ts.Close()
 
 	// validar (dry-run) já devolve o nome FINAL normalizado (MAIÚSCULO).
@@ -126,21 +126,6 @@ func TestSchemasInvalid(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("inválido: status = %d, quero 400", resp.StatusCode)
-	}
-}
-
-func TestSchemasAdminOnly(t *testing.T) {
-	ts := newAuthServer(t) // auth ligada
-	defer ts.Close()
-	cli := clientWithJar(t)
-	cli.Post(ts.URL+"/saiku/api/auth/register", "application/json",
-		strings.NewReader(`{"username":"comum","password":"p"}`))
-
-	body, _ := json.Marshal(map[string]string{"content": testCubeYAML})
-	resp, _ := cli.Post(ts.URL+"/saiku/api/schemas", "application/json", strings.NewReader(string(body)))
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("user comum adicionando: status = %d, quero 403", resp.StatusCode)
 	}
 }
 
