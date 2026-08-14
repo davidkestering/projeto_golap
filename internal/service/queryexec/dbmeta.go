@@ -33,13 +33,19 @@ func (s *Service) ListTables(ctx context.Context) ([]TableInfo, error) {
 	if s.pool == nil {
 		return nil, fmt.Errorf("sem conexão de banco")
 	}
-	rows, err := s.pool.Query(ctx, `
+	q := `
 		SELECT table_schema, table_name,
 		       CASE WHEN table_type = 'VIEW' THEN 'view' ELSE 'table' END
 		FROM information_schema.tables
 		WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
-		  AND table_type IN ('BASE TABLE', 'VIEW')
-		ORDER BY table_schema, table_name`)
+		  AND table_type IN ('BASE TABLE', 'VIEW')`
+	args := []any{}
+	if len(s.metaSchemas) > 0 {
+		q += ` AND table_schema = ANY($1)`
+		args = append(args, s.metaSchemas)
+	}
+	q += ` ORDER BY table_schema, table_name`
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +66,18 @@ func (s *Service) ListTables(ctx context.Context) ([]TableInfo, error) {
 func (s *Service) ListColumns(ctx context.Context, schema, table string) ([]ColumnInfo, error) {
 	if s.pool == nil {
 		return nil, fmt.Errorf("sem conexão de banco")
+	}
+	if len(s.metaSchemas) > 0 {
+		ok := false
+		for _, m := range s.metaSchemas {
+			if m == schema {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return nil, fmt.Errorf("schema %q fora de CUBODW_META_SCHEMAS", schema)
+		}
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT column_name, data_type

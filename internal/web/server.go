@@ -67,6 +67,7 @@ func NewServer(cfg config.Config) (*Server, error) {
 	}
 
 	exec := queryexec.New(pool, cfg.CacheSize)
+	exec.SetMetaSchemas(cfg.MetaSchemas)
 	s.exec = exec
 
 	// Gerenciador de cubos: carrega schemas persistidos em CUBODW_SCHEMAS_DIR.

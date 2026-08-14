@@ -259,14 +259,28 @@ func resolveMemberId(cube *metadata.Cube, id *mdx.Id) (*memberRef, error) {
 	if len(rest) == 0 {
 		return nil, fmt.Errorf("membro %q sem nível", id.String())
 	}
-	if len(rest) > len(levels) {
+	// Notação padrão com NÍVEL explícito: [Dim].[Nível].[valor...] — o segmento
+	// que nomeia um nível não é valor; os valores seguintes começam NAQUELE
+	// nível (sem ancestrais). Sem isto, [Competencia].[Ano].[2026] virava o
+	// filtro ano='Ano' AND mes='2026' e toda consulta com slicer zerava.
+	start := 0
+	if len(rest) >= 2 {
+		for li, lv := range levels {
+			if strings.EqualFold(lv.Name, rest[0].Name) {
+				start = li
+				rest = rest[1:]
+				break
+			}
+		}
+	}
+	if start+len(rest) > len(levels) {
 		return nil, fmt.Errorf("membro %q tem mais segmentos que níveis da dimensão %q", id.String(), dim.Name)
 	}
 	values := make(map[int]string, len(rest))
 	for i, seg := range rest {
-		values[i] = seg.Name
+		values[start+i] = seg.Name
 	}
-	return &memberRef{dim: dim, hier: hier, levelIndex: len(rest) - 1, values: values}, nil
+	return &memberRef{dim: dim, hier: hier, levelIndex: start + len(rest) - 1, values: values}, nil
 }
 
 func isAllSegment(name string, hier *metadata.Hierarchy, dim *metadata.Dimension) bool {

@@ -25,13 +25,22 @@ services:
       dockerfile: deploy/engine/Dockerfile
     environment:
       CUBODW_HTTP_ADDR: ":8080"
-      CUBODW_PG_DSN: "postgres://cubodw:cubodw@postgres:5432/foodmart?sslmode=disable"
+      # bi_seduc no .49 (gold): senha percent-encoded; search_path=gold porque
+      # as dims do YAML não têm campo de schema
+      CUBODW_PG_DSN: "postgres://david_kestering:Seduc%402024@192.168.200.49:5432/bi_seduc?sslmode=disable&options=-csearch_path%3Dgold"
       # Persistência local (bind mount abaixo): cubos adicionados em runtime
       # sobrevivem a restarts. O dir fica em deploy/data/ (criado com permissão
       # de escrita pelo `make up`).
       CUBODW_SCHEMAS_DIR: "/data/schemas"
+      # Gerenciador de cubos só enxerga o gold (bronze/silver/meta ficam fora
+      # da descoberta de tabelas/colunas)
+      CUBODW_META_SCHEMAS: "gold"
+      # Sobe sem cubo nenhum (schema vazio). Remova esta linha para voltar ao
+      # FoodMart embutido de demonstração.
+      CUBODW_SCHEMA: "/etc/cubodw/schema-vazio.yml"
     volumes:
       - ./data/schemas:/data/schemas
+      - ./schema-vazio.yml:/etc/cubodw/schema-vazio.yml:ro
     ports:
       # Host 8088 -> container 8080 (evita conflito com outros serviços na 8080 do host).
       - "8088:8080"

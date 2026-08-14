@@ -5,6 +5,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
 // Config reúne os parâmetros de execução do motor.
@@ -23,6 +24,9 @@ type Config struct {
 	CacheSize int
 	// SchemasDir persiste schemas adicionados em runtime; vazio = só em memória.
 	SchemasDir string
+	// MetaSchemas limita os schemas do banco visíveis na descoberta de
+	// tabelas/colunas (gerenciador de cubos). Vazio = todos os de usuário.
+	MetaSchemas []string
 }
 
 // FromEnv monta a Config a partir do ambiente, aplicando defaults sensatos.
@@ -37,7 +41,18 @@ func FromEnv() Config {
 		ConnectionName: getenv("CUBODW_CONNECTION", "foodmart"),
 		CacheSize:      getenvInt("CUBODW_CACHE_SIZE", 256),
 		SchemasDir:     os.Getenv("CUBODW_SCHEMAS_DIR"),
+		MetaSchemas:    splitCSV(os.Getenv("CUBODW_META_SCHEMAS")),
 	}
+}
+
+func splitCSV(v string) []string {
+	var out []string
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func getenvInt(key string, def int) int {

@@ -15,9 +15,10 @@ import (
 
 // Service executa queries usando um pool de Postgres e um dialeto.
 type Service struct {
-	pool    *pgxpool.Pool
-	dialect enginesql.Dialect
-	cache   *resultCache
+	pool        *pgxpool.Pool
+	dialect     enginesql.Dialect
+	cache       *resultCache
+	metaSchemas []string // limita a descoberta de tabelas/colunas; vazio = todos
 }
 
 // New cria o serviço. pool pode ser nil (apenas planejamento/preview funciona).
@@ -25,6 +26,10 @@ type Service struct {
 func New(pool *pgxpool.Pool, cacheSize int) *Service {
 	return &Service{pool: pool, dialect: enginesql.Postgres{}, cache: newResultCache(cacheSize)}
 }
+
+// SetMetaSchemas restringe a descoberta (ListTables/ListColumns) aos schemas
+// dados; vazio mantém todos os schemas de usuário visíveis.
+func (s *Service) SetMetaSchemas(schemas []string) { s.metaSchemas = schemas }
 
 // CacheStats devolve hits, misses e tamanho do cache de resultados.
 func (s *Service) CacheStats() (hits, misses, size int64) {

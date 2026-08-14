@@ -652,12 +652,16 @@ async function mdxExecute() {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mdx }),
   });
   if (!ok) { setStatus((body.status ? body.status + ": " : "") + (body.error || "erro"), true); return; }
-  state.view = "table";
-  document.querySelectorAll(".seg[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === "table"));
+  // O CellSet do MDX só tem renderizador de grade — mostra o grid, mas SEM
+  // gravar em state.view/segmentos: a visualização escolhida pelo usuário
+  // permanece para quando ele voltar ao Construtor.
   $("#chart").hidden = true; $("#grid").hidden = false;
   $("#sql").textContent = body.sql || "";
   setStatus(`${(body.cells || []).length} célula(s)`);
   renderCellSet(body);
+  // o textarea do MDX empurra o resultado para baixo da dobra em telas
+  // menores — traz o resultado à vista para o retorno ser imediato
+  document.querySelector(".result").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // Renderiza o CellSet do /mdx/execute (usa o grid de 2 eixos quando disponível).
@@ -877,9 +881,13 @@ $("#run").addEventListener("click", run);
 $("#toggle-sql").addEventListener("click", () => {
   const el = $("#sql"); el.hidden = !el.hidden;
 });
-document.querySelectorAll(".seg").forEach((btn) => {
+// Só os segmentos de VISUALIZAÇÃO (data-view). Os botões de modo
+// Construtor/MDX também têm a classe .seg — sem o escopo, o clique neles
+// apagava o active da visualização e punha state.view=undefined, e o
+// resultado pulava para o gráfico de Linhas ao alternar de modo.
+document.querySelectorAll(".seg[data-view]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".seg").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".seg[data-view]").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     state.view = btn.dataset.view;
     if (state.last) renderResult(state.last);
